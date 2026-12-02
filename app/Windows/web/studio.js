@@ -87,13 +87,13 @@ audio.volume=Number($("volume").value);listen("volume","input",()=>audio.volume=
 listen("seek","input",()=>{if(Number.isFinite(audio.duration))audio.currentTime=audio.duration*Number($("seek").value)/1000});
 audio.ontimeupdate=()=>{$("elapsed").textContent=clock(audio.currentTime);$("duration").textContent=clock(audio.duration);$("seek").value=Number.isFinite(audio.duration)?audio.currentTime/audio.duration*1000:0};
 audio.onplay=()=>$("play").textContent="\uE769";audio.onpause=()=>$("play").textContent="\uE768";audio.onended=()=>step(1);
-function rerender(s){if(selection===s.path){audio.pause();audio.removeAttribute("src");audio.load();selection=""}send("render",{path:s.path,quality:"full",engines:$("phone").value?"gpu+ane":"gpu"})}
+function rerender(s,quality="full"){if(selection===s.path){audio.pause();audio.removeAttribute("src");audio.load();selection=""}send("render",{path:s.path,quality,engines:$("phone").value?"gpu+ane":"gpu"})}
 function caption(s){const c=el("div","caption");c.append(el("strong","",s.title||s.run||"Song"),el("small","",[(s.quality==="draft"?"Draft":"Full"),s.seconds?clock(s.seconds):s.detail].filter(Boolean).join(" · ")));return c}
 function row(s){
  const wrap=el("div"),r=el("div","songrow"+(selection===s.path?" selected":""));r.append(el("div","tile",s.stage==="queued"?"☷":"♫"),caption(s));wrap.append(r);
  if(s.stage==="ready"){r.append(button("▷ Play",()=>playSong(s)),button("Open folder",()=>send("folder",{path:s.path})));if(s.quality==="draft")r.append(button("Render full quality",()=>rerender(s)))}
  if(s.stage==="queued")r.append(button("Cancel",()=>send("cancel",{path:s.path})));
- if(s.stage==="stalled")r.append(button("Finish render",()=>rerender(s)));
+ if(s.stage==="stalled"){const quality=checked("quality");r.append(button("Synthesize "+quality,()=>rerender(s,quality)))}
  r.append(button("⋯",()=>{visibleMenu=visibleMenu===s.path?"":s.path;draw()}));
  if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.style;$("lyrics").value=v.lyrics;$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;$("cot").value=v.cot;$("seed").value=v.seed;choose("seedMode","fixed");persist();visibleMenu="";draw()}));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));

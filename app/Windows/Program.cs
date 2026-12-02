@@ -51,6 +51,7 @@ sealed partial class Studio : Form
 
     public Studio()
     {
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text = "YuE Studio"; MinimumSize = new Size(960,680); Size = new Size(1400,900);
         StartPosition = FormStartPosition.CenterScreen;
         Directory.CreateDirectory(Library);
@@ -148,7 +149,10 @@ sealed partial class Studio : Form
         try { msg=JsonNode.Parse(line) as JsonObject; } catch (JsonException) { Log(line); return; }
         if (msg == null) return;
         switch (S(msg,"event")) {
-            case "ready": connected=true; State(); break;
+            case "ready":
+                connected=true;
+                if (msg["gpu"] != null) gpu=S(msg,"gpu");
+                State(); break;
             case "started":
                 pendingSubmits=Math.Max(0,pendingSubmits-1);
                 foreach(var song in msg["songs"]!.AsArray()) working.Add(song!["path"]!.GetValue<string>());

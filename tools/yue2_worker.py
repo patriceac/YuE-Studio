@@ -1251,7 +1251,14 @@ def idle_watch():
 # ── Main loop ────────────────────────────────────────────────────────────────
 
 def main():
-    emit(event="ready", root=str(ROOT), concurrent=CONCURRENT, max_batch=MAX_BATCH)
+    ready = {"root": str(ROOT), "concurrent": CONCURRENT, "max_batch": MAX_BATCH}
+    if WINDOWS:
+        # Initialize native DLLs on the main thread before it blocks on the stdin pipe.
+        import torch
+        from yue2 import pipeline  # load the NumPy and model dependencies before announcing readiness
+        if torch.cuda.is_available():
+            ready["gpu"] = torch.cuda.get_device_name(0)
+    emit(event="ready", **ready)
     threading.Thread(target=idle_watch, name="idle_watch", daemon=True).start()
     for line in sys.stdin:
         line = line.strip()
