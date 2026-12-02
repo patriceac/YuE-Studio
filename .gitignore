@@ -46,3 +46,5 @@ app/YuEStudio/.swiftpm/xcode/xcuserdata
 .studio-local/
 app/Windows/bin/
 app/Windows/obj/
+tests/WindowsStudio/bin/
+tests/WindowsStudio/obj/

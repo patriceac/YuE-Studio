@@ -19,6 +19,14 @@
 <details id="otherGroup" class="group" open hidden><summary>Unfinished</summary><div id="unfinished"></div></details></section></main>
 <footer><span class="cover">♫</span><div class="now"><strong id="trackTitle">Select a song</strong><small>YuE Studio</small></div><div class="transport"><button class="icon" id="shuffle" aria-label="Shuffle">&#xE8B1;</button><button class="icon" id="prev" aria-label="Previous song">&#xE892;</button><button class="play icon" id="play" aria-label="Play or pause">&#xE768;</button><button class="icon" id="next" aria-label="Next song">&#xE893;</button><button class="icon" id="repeat" aria-label="Repeat">&#xE8EE;</button></div><span id="elapsed">0:00</span><input id="seek" aria-label="Playback position" type="range" min="0" max="1000" value="0"><span id="duration">0:00</span><button class="icon" id="mute" aria-label="Mute">&#xE767;</button><input id="volume" aria-label="Volume" type="range" min="0" max="1" step=".01" value=".85"></footer>
 <audio id="audio"></audio><div id="notice" role="status" hidden></div>
+<dialog id="deleteSong" aria-labelledby="deleteSongTitle" aria-describedby="deleteSongPrompt">
+  <h2 id="deleteSongTitle">Delete song?</h2>
+  <p id="deleteSongPrompt"></p>
+  <div class="actions">
+    <button id="cancelDelete" type="button" data-close autofocus>Cancel</button>
+    <button id="confirmDelete" type="button">Delete</button>
+  </div>
+</dialog>
 <dialog id="settings"><div class="sectionhead"><h2>Studio settings</h2><button data-close>Close</button></div><div class="settingsgrid">
 <label>Planning<select id="cot"><option value="full">Melody and chords</option><option value="melody">Melody only</option><option value="off">Direct generation</option></select></label>
 <label>Maximum song length<select id="length"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="180">3 minutes</option><option value="240">4 minutes</option><option value="300">5 minutes</option><option value="360">6 minutes</option></select></label>

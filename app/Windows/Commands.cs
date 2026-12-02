@@ -31,6 +31,7 @@ sealed partial class Studio
             case "folder":
                 var dir=string.IsNullOrEmpty(S(msg,"path"))?Library:SongDir(S(msg,"path"));
                 Process.Start(new ProcessStartInfo(dir){UseShellExecute=true}); break;
+            case "delete": DeleteSong(S(msg,"path")); break;
             case "models": await ChooseModels(); break;
             case "setup": Setup(S(msg,"component")); break;
             case "cancelSetup": if (installing) StopProcess(auxiliary); break;
@@ -55,6 +56,17 @@ sealed partial class Studio
                 msg["audio"]=file; msg["offline"]=true; Send(msg); transcribing=true; break;
             case "transcribe_cancel": Send(msg); break;
         }
+    }
+
+    void DeleteSong(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (pendingSubmits > 0 || working.Contains(fullPath))
+            throw new InvalidOperationException("Wait for the current queue update or render to finish, then try again.");
+        try {
+            var folder = SongDeletion.CompletedFolder(Library, SongDir(fullPath));
+            SongDeletion.MoveToRecycleBin(Handle, folder);
+        } finally { Scan(); }
     }
 
     void Pick(string file,bool hum)
