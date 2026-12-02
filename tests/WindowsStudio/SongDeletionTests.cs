@@ -25,5 +25,26 @@ public sealed class SongDeletionTests : IDisposable
             Assert.Throws<InvalidOperationException>(() => SongDeletion.CompletedFolder(library, folder));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void RemovesOnlyAnEmptyRun(bool hasOtherSong, bool hasOtherFile)
+    {
+        var library = Path.Combine(fixture, "songs");
+        var run = Directory.CreateDirectory(Path.Combine(library, "run")).FullName;
+        var otherSong = Path.Combine(run, "song2");
+        var otherFile = Path.Combine(run, "notes.txt");
+        if (hasOtherSong) Directory.CreateDirectory(otherSong);
+        if (hasOtherFile) File.WriteAllText(otherFile, "Keep");
+
+        SongDeletion.RemoveEmptyRun(Path.Combine(run, "song1"));
+
+        Assert.True(Directory.Exists(library));
+        Assert.Equal(hasOtherSong || hasOtherFile, Directory.Exists(run));
+        Assert.Equal(hasOtherSong, Directory.Exists(otherSong));
+        Assert.Equal(hasOtherFile, File.Exists(otherFile));
+    }
+
     public void Dispose() => Directory.Delete(fixture, recursive: true);
 }

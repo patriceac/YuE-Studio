@@ -20,7 +20,7 @@ internal static class SongDeletion
 
     static bool IsReparsePoint(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
-    internal static void MoveToRecycleBin(nint owner, string folder)
+    internal static void RecycleSong(nint owner, string folder)
     {
         const uint delete = 3;
         var operation = new ShellFileOperation {
@@ -33,6 +33,18 @@ internal static class SongDeletion
         };
         if (SHFileOperationW(ref operation) != 0 || operation.Aborted != 0 || Directory.Exists(folder))
             throw new IOException("Windows couldn't move the song to the Recycle Bin.");
+        RemoveEmptyRun(folder);
+    }
+
+    internal static void RemoveEmptyRun(string songFolder)
+    {
+        var run = Path.GetDirectoryName(songFolder)!;
+        try {
+            if (!IsReparsePoint(run) && !Directory.EnumerateFileSystemEntries(run).Any())
+                Directory.Delete(run, recursive: false);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // The song is already recycled. The run may have changed or be in use.
+        }
     }
 
     [Flags]

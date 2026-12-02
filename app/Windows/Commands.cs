@@ -65,7 +65,7 @@ sealed partial class Studio
             throw new InvalidOperationException("Wait for the current queue update or render to finish, then try again.");
         try {
             var folder = SongDeletion.CompletedFolder(Library, SongDir(fullPath));
-            SongDeletion.MoveToRecycleBin(Handle, folder);
+            SongDeletion.RecycleSong(Handle, folder);
         } finally { Scan(); }
     }
 
