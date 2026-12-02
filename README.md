@@ -4,11 +4,17 @@
 
 ## Windows
 
-Install **YuE-Studio-Windows-0.6.1-x64.exe** from the [Windows release](https://github.com/patriceac/YuE-Studio/releases/tag/windows-v0.6.1). Pick a folder on the drive where you want the application, models and songs. Open **Settings → Install runtime & models** for the first download. Windows 11 x64, Microsoft Edge WebView2 Runtime, and an NVIDIA GPU and driver that support CUDA 12.8 and BF16 are required. The Windows target is the 16 GB RTX 5080.
+Install the Windows x64 installer from your build or the [Windows releases](https://github.com/patriceac/YuE-Studio/releases). Pick a folder on the drive where you want the application, models and songs. Open **Settings → Install runtime & models** for the first download. Windows 11 x64, Microsoft Edge WebView2 Runtime, and an NVIDIA GPU and driver that support CUDA 12.8 and BF16 are required. The Windows target is the 16 GB RTX 5080.
 
 The Windows worker uses the original BF16 model weights and FP32 waveform decoder. It runs each stage in turn and moves weights between RAM and VRAM. A draft uses eight synthesis steps. **Render full quality** reuses its saved tokens and seed for a 32-step render. Settings can also install offline audio-to-score transcription and a local lyrics and title writer. First-time setup requires internet access.
 
 In a source checkout, the app keeps its Python runtimes, caches, downloaded models, songs and WebView2 profile in `.studio-local` at the repository root. A standalone installation uses `data` inside the chosen installation folder. Set `YUE_STUDIO_HOME` to choose another data location before launching.
+
+**Rehearsal sheets and local control (Windows 0.7).** Lyrics remains the default input. In Compose, select **Rehearsal sheet** to write section headings with `##`, performance directions with `>`, and sung words on their own lines. The ordinary YuE generator receives the lyrics and directions separately. Each completed take keeps its sheet for **Reuse**.
+
+Keep Studio open for local MCP control. Register its stdio adapter once with `codex mcp add yue_studio -- "<runtime Python>" "<installed app>/engine/tools/studio_mcp.py"`, using the full paths to the Studio runtime's `Scripts/python.exe` and the installed script. Then ask in chat, for example, “Open the first chorus in YuE Studio” or “Move JUN and SEN to ‘Ce soir’ and play the new take.” Studio exposes the same open composer, queue, library and player to the signed-in Windows user.
+
+For an exact entrance edit, `studio_mix` creates a layered take from aligned recordings. It also accepts a backing recording plus individual synthetic guide voices with timed syllables and MIDI pitches. An upgrading installation can add the offline guide voices through **Settings → Verify / repair runtime**. The first mix defines named lyric anchors in seconds. `studio_move_entrance` creates a new take from the saved tracks and an updated sheet, opening the selected tracks at another anchor. Both versions appear in **Completed**. An existing stereo-only YuE recording needs separate vocal sources for this workflow.
 
 To build the installer you need the .NET 8 SDK or newer, uv, Inno Setup 6, and the iPhone program artifacts from the [build workflow](https://github.com/patriceac/YuE-Studio/actions/workflows/iphone-programs.yml). Extract its artifacts into `.studio-local/phone-build`, then run `app/Windows/build.ps1` from PowerShell. The installer lands in `.studio-local/dist`.
 

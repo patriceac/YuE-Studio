@@ -546,7 +546,7 @@ def save_tokens(song):
     song.directory.mkdir(parents=True, exist_ok=True)
     song.plan.save(song.directory)
     np.save(song.directory / "semantic.npy", np.asarray(song.codec, dtype=np.int32))
-    write_json(song.directory / "request.json", song.request.to_dict())
+    write_json(song.directory / "request.json", {**song.request.to_dict(), **getattr(song, "sheet_metadata", {})})
     write_json(song.directory / "tokens.json", {"seed": song.seed, "frames": len(song.codec), "quality": song.quality,
                                                "steps": song.steps, "priority": song.priority, "truncated": bool(song.truncated),
                                                "title": song.title, "timing": song.timing})
@@ -1049,7 +1049,9 @@ def submit_generate(req):
         request = SongRequest(style=style, lyrics=lyrics, cot=mode, seed=seed, abc=abc, abc_open=abc_open,
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
-    emit(event="started", job=stamp, output=str(out_root), title=title,
+        if req.get("rehearsal_sheet"):
+            songs[-1].sheet_metadata = {"rehearsal_sheet": req["rehearsal_sheet"], "sheet_style": req.get("sheet_style", "")}
+    emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
          songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "
         f"seeds {seeds}, priorities {[s.priority for s in songs]}" + (", instrumental" if instrumental else ""))
@@ -1067,7 +1069,7 @@ def submit_render(req):
         # doesn't exist yet (a stalled song) — strip to the directory either way.
         directory = directory.parent
     if SCHED.find(str(directory / "audio.flac")) is not None:
-        emit(event="error", message=f"{directory.name} is already queued"); return
+        raise ValueError(f"{directory.name} is already queued")
     quality = "draft" if req.get("quality", "full") == "draft" else "full"
     allow_ane = req.get("engines", "gpu+ane" if quality == "full" else "gpu") != "gpu"
     plan = SymbolicPlan.load(directory)
@@ -1085,7 +1087,7 @@ def submit_render(req):
     song.timing = previous.get("timing", {}) if "frames" in previous else {}
     song.decide_engine()
     song.state = SYNTH_WAIT
-    emit(event="started", job=directory.parent.name, output=str(directory.parent), title=song.title,
+    emit(event="started", job=directory.parent.name, output=str(directory.parent), title=song.title, control_id=req.get("control_id"),
          songs=[{"index": index, "seed": song.seed, "path": song.path, "priority": song.priority}])
     log(f"Queued {song.label} for {quality} synthesis ({song.steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}, "
         f"priority {song.priority}): about {len(codec) / 25:.0f} s of audio")
@@ -1100,7 +1102,7 @@ def submit(req):
         log(f"Error: {type(exc).__name__}: {exc}"); emit(event="error", message=f"{type(exc).__name__}: {exc}")
         # The app marks the row queued before sending — flip it to failed so a
         # submit that never reached the scheduler doesn't sit on "Queued" forever.
-        emit(event="failed", path=req.get("path", ""), message=f"{type(exc).__name__}: {exc}")
+        emit(event="failed", path=req.get("path", ""), control_id=req.get("control_id"), message=f"{type(exc).__name__}: {exc}")
 
 
 # ── Transcription (SheetSage2) ───────────────────────────────────────────────

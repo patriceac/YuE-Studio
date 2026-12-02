@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' https://songs.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><script defer src="studio.js"></script></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' https://songs.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><script defer src="rehearsal.js"></script><script defer src="studio.js"></script></head><body>
 <header><span id="hardware">Local studio</span><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
 <main><section class="pane compose"><h1>Compose</h1><form id="form">
 <label class="line"><b>Title</b><input id="title" placeholder="Choose from lyrics" maxlength="120"></label>
 <label class="line"><b>Style</b><input id="style" list="styles" required><datalist id="styles"><option>Atmospheric pop, warm female vocal, driving drums</option><option>Acoustic folk, intimate lead vocal and fingerpicked guitar</option></datalist></label>
-<div class="lyrichead"><label for="lyrics">Lyrics</label><button type="button" class="accent small" id="writeBtn"><i>&#xE70F;</i> Write lyrics</button></div>
-<textarea id="lyrics" spellcheck="false" placeholder="[Verse]"></textarea>
+<div class="lyrichead"><div class="seg" aria-label="Song input"><label><input type="radio" name="inputMode" value="lyrics" checked>Lyrics</label><label><input type="radio" name="inputMode" value="sheet">Rehearsal sheet</label></div><button type="button" class="accent small" id="writeBtn"><i>&#xE70F;</i> Write lyrics</button></div>
+<textarea id="lyrics" aria-label="Lyrics" spellcheck="false" placeholder="[Verse]"></textarea>
+<textarea id="sheet" aria-label="Rehearsal sheet" spellcheck="false" placeholder="## Verse&#10;&gt; Who sings, and how&#10;Words to sing" hidden></textarea>
 <div class="scorebar"><button type="button" id="scoreToggle" aria-expanded="false">›　♫　 ABC score <small>(optional)</small></button><span class="space"></span><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
 <div id="scorebox" hidden><label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label></div>
 <div class="line"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Instrumental (no lyrics, music only)</label></div>

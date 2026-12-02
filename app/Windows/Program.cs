@@ -74,12 +74,13 @@ sealed partial class Studio : Form
                     catch (Exception ex) { Post(new { @event="error", message=ex.Message }); }
                 };
                 core.Navigate("https://studio.yue.local/index.html");
+                _ = ListenForControl();
             } catch (Exception ex) { MessageBox.Show(ex.Message, "YuE Studio startup"); Close(); }
         };
         Activated += (_,_) => { if (connected) Scan(); };
         FormClosing += (_,e) => {
             if (Busy && MessageBox.Show("Stop the active work and close YuE Studio?",Text,MessageBoxButtons.YesNo) != DialogResult.Yes) { e.Cancel = true; return; }
-            closing = true;
+            closing = true; controlClosed.Cancel();
             foreach (var proc in new[] { auxiliary, discovery, worker }) StopProcess(proc);
         };
     }
@@ -148,6 +149,10 @@ sealed partial class Studio : Form
         JsonObject? msg;
         try { msg=JsonNode.Parse(line) as JsonObject; } catch (JsonException) { Log(line); return; }
         if (msg == null) return;
+        if (msg["control_id"] != null && submissions.TryGetValue(S(msg,"control_id"),out var submission)) {
+            if (S(msg,"event")=="failed") submission.TrySetException(new InvalidOperationException(S(msg,"message")));
+            else if (S(msg,"event")=="started") submission.TrySetResult(msg.DeepClone());
+        }
         switch (S(msg,"event")) {
             case "ready":
                 connected=true;
