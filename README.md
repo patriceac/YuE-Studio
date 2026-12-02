@@ -1,6 +1,19 @@
 <h1 align="center">YuE Studio</h1>
 
-<p align="center"><strong>YuE2 music generation as a native Mac app, tuned for Apple Silicon.</strong></p>
+<p align="center"><strong>Local YuE2 music generation on Windows with NVIDIA CUDA and on Mac with Apple Silicon.</strong></p>
+
+## Windows
+
+Install **YuE-Studio-Windows-0.6.1-x64.exe** from the [Windows release](https://github.com/patriceac/YuE-Studio/releases/tag/windows-v0.6.1). Pick a folder on the drive where you want the application, models and songs. Open **Settings → Install runtime & models** for the first download. Windows 11 x64, Microsoft Edge WebView2 Runtime, and an NVIDIA GPU and driver that support CUDA 12.8 and BF16 are required. The Windows target is the 16 GB RTX 5080.
+
+The Windows worker uses the original BF16 model weights and FP32 waveform decoder. It runs each stage in turn and moves weights between RAM and VRAM. A draft uses eight synthesis steps. **Render full quality** reuses its saved tokens and seed for a 32-step render. Settings can also install offline audio-to-score transcription and a local lyrics and title writer. First-time setup requires internet access.
+
+In a source checkout, the app keeps its Python runtimes, caches, downloaded models, songs and WebView2 profile in `.studio-local` at the repository root. A standalone installation uses `data` inside the chosen installation folder. Set `YUE_STUDIO_HOME` to choose another data location before launching.
+
+To build the installer you need the .NET 8 SDK or newer, uv, Inno Setup 6, and the iPhone program artifacts from the [build workflow](https://github.com/patriceac/YuE-Studio/actions/workflows/iphone-programs.yml). Extract its artifacts into `.studio-local/phone-build`, then run `app/Windows/build.ps1` from PowerShell. The installer lands in `.studio-local/dist`.
+
+## macOS
+
 
 YuE Studio turns a style line and lyrics into a complete song, on your own Mac, with no cloud
 and no account. It is built on **YuE2**, the open song-generation model from

@@ -123,15 +123,15 @@ def test_user_token_callback_exception_propagates_with_failed_progress(monkeypat
 @pytest.mark.parametrize('enabled', [True, False])
 def test_pipeline_passes_acoustic_callbacks_only_when_enabled(enabled, monkeypatch, capsys):
     pipe = bare_pipe(enabled)
-    pipe.quantization, pipe.offload_ar, pipe.vae_core_frames = 'none', False, 1
+    pipe.quantization, pipe.offload_ar, pipe.low_vram, pipe.vae_core_frames = 'none', False, False, 1
     pipe.device, pipe._model = torch.device('cpu'), None
     expected = torch.arange(128, dtype=torch.float32).reshape(2, 64)
     seen = []
 
-    def synthesize(model, prefix, tokens, seed, *, steps, context, offload_ar, cancelled, on_progress):
+    def synthesize(model, prefix, tokens, seed, *, steps, context, offload_ar, low_vram, cancelled, on_progress):
         seen.append(on_progress is not None)
         assert steps == pipe.generation_config.ode_steps and context == pipe.generation_config.context
-        assert tokens == [1, 2] and seed == 42 and offload_ar is False
+        assert tokens == [1, 2] and seed == 42 and offload_ar is False and low_vram is False
         if on_progress is not None:
             on_progress(1, steps)
             on_progress(steps, steps)

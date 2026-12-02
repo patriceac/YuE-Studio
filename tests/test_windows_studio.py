@@ -30,3 +30,19 @@ def test_windows_pins_unquantized_serial_execution(monkeypatch):
     assert create.call_args.kwargs["quantization"] == "none"
     assert create.call_args.kwargs["low_vram"] is True
 
+
+
+def test_bundled_iphone_program_upload(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from yue2.remote import client
+
+    name = client.program_name(512, 1024)
+    package = tmp_path / (name + ".mlpackage")
+    package.mkdir()
+    (package / "Manifest.json").write_bytes(b"fixture")
+    monkeypatch.setenv("YUE2_PHONE_PROGRAMS", str(tmp_path))
+    phone = client.RemoteClient.__new__(client.RemoteClient)
+    phone.info, phone.lock, phone.conn = {}, client.threading.RLock(), Mock()
+    assert phone.ensure_program(512, 1024, None) == name
+    phone.conn.call.assert_called_once_with("program", b"fixture", on_progress=None, name=name,
+                                            files=[{"path": "Manifest.json", "size": 7}])

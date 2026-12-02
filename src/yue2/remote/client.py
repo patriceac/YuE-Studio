@@ -78,7 +78,12 @@ class RemoteClient:
         if name in self.info.get("programs", []):
             return name
         pkg = CACHE / f"{name}.mlpackage"
+        bundled = os.environ.get("YUE2_PHONE_PROGRAMS")
+        if bundled and (Path(bundled) / pkg.name).is_dir():
+            pkg = Path(bundled) / pkg.name
         if not pkg.exists():
+            if os.name == "nt":
+                raise RemoteError(f"The Windows installation is missing the iPhone program {name}.")
             CACHE.mkdir(parents=True, exist_ok=True)
             build_program([None] * LAYERS, None, S=S, P=P, D=cfg.hidden_size, H=cfg.num_attention_heads, KV=cfg.num_key_value_heads,
                           HD=cfg.head_dim, F=cfg.intermediate_size, eps=cfg.rms_norm_eps, qblk=QBLK, kchunk=KCHUNK,

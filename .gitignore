@@ -41,3 +41,8 @@ app/YuERemote/*.xcodeproj/xcuserdata/
 app/YuEStudio/.swiftpm/xcode/package.xcworkspace/xcuserdata
 uv.lock
 app/YuEStudio/.swiftpm/xcode/xcuserdata
+
+# Windows project-local runtime, models and build products
+.studio-local/
+app/Windows/bin/
+app/Windows/obj/
