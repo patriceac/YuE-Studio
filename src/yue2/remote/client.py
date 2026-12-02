@@ -86,7 +86,7 @@ class RemoteClient:
         files, blobs = [], []
         for path in sorted(p for p in pkg.rglob("*") if p.is_file()):
             data = path.read_bytes()
-            files.append({"path": str(path.relative_to(pkg)), "size": len(data)})
+            files.append({"path": path.relative_to(pkg).as_posix(), "size": len(data)})
             blobs.append(data)
         with self.lock:
             self.conn.call("program", b"".join(blobs), on_progress=on_progress, name=name, files=files)

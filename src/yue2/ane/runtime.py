@@ -44,7 +44,7 @@ COMPILER_FLAGS = json.loads(os.environ["YUE2_ANE_COMPILER_FLAGS"]) if os.environ
 def physical_memory_gib():
     try:
         return float(os.environ.get("YUE2_PHYSICAL_GIB") or os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30)
-    except (ValueError, OSError):
+    except (AttributeError, ValueError, OSError):
         return 32.0
 
 

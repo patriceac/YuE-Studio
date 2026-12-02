@@ -68,11 +68,17 @@ def check_melody_abc(text):
 def decode(audio, output):
     """Decode any macOS-readable format to 16-bit WAV; returns the WAV path."""
     wav = output / "input.wav"
-    proc = subprocess.run([AFCONVERT, str(audio), str(wav), "-f", "WAVE", "-d", "LEI16"],
+    if sys.platform == "win32":
+        from imageio_ffmpeg import get_ffmpeg_exe
+        cmd = [get_ffmpeg_exe(), "-nostdin", "-v", "error", "-y", "-i", str(audio),
+               "-map", "0:a:0", "-acodec", "pcm_s16le", str(wav)]
+    else:
+        cmd = [AFCONVERT, str(audio), str(wav), "-f", "WAVE", "-d", "LEI16"]
+    proc = subprocess.run(cmd,
                           capture_output=True, text=True)
     if proc.returncode != 0 or not wav.is_file():
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()
-        raise DecodeError(tail[-1] if tail else f"afconvert exited {proc.returncode}")
+        raise DecodeError(tail[-1] if tail else f"audio decoder exited {proc.returncode}")
     return wav
 
 
@@ -151,7 +157,7 @@ def run(args):
     try:
         wav = decode(args.audio, output)
     except DecodeError as exc:
-        fail("afconvert", str(exc), output)
+        fail("decode" if sys.platform == "win32" else "afconvert", str(exc), output)
         return 3
 
     try:

@@ -47,13 +47,19 @@ LOCK = threading.Lock()                              # stdout
 MODEL_LOCK = threading.Lock()                        # model load/unload and memory release
 IDLE_UNLOAD_S = float(os.environ.get("YUE2_IDLE_UNLOAD_S", 600))   # drop the model after this long idle (reloads in ~1 s)
 LAST_ACTIVE = [time.time()]
-PHYSICAL_GIB = float(os.environ.get("YUE2_PHYSICAL_GIB") or os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30)
-CONCURRENT = os.environ.get("YUE2_PIPELINE", "1" if PHYSICAL_GIB >= 24 else "0") != "0"   # overlap the resources
-MAX_BATCH = int(os.environ.get("YUE2_MAX_BATCH", 4 if PHYSICAL_GIB >= 24 else 2))          # songs per token batch
-# Token engine: "mlx" streams 8-bit weights (2.3 GB, ~1.8x faster steps), quantized in about a
-# second before each batch and dropped after it, since the PyTorch copy the synthesis prefill
-# needs stays resident anyway; "torch" is the original path.
-AR_ENGINE = os.environ.get("YUE2_AR_ENGINE", "mlx" if PHYSICAL_GIB >= 24 else "torch")
+WINDOWS = sys.platform == "win32"
+GPU_ENGINE = "cuda" if WINDOWS else "mlx"
+if WINDOWS:
+    # Discrete VRAM is shared by all stages. Admit one stage/song at a time
+    # so evicting an expert to system RAM cannot race another request.
+    CONCURRENT = False
+    MAX_BATCH = 1
+    AR_ENGINE = "torch"
+else:
+    PHYSICAL_GIB = float(os.environ.get("YUE2_PHYSICAL_GIB") or os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30)
+    CONCURRENT = os.environ.get("YUE2_PIPELINE", "1" if PHYSICAL_GIB >= 24 else "0") != "0"
+    MAX_BATCH = int(os.environ.get("YUE2_MAX_BATCH", 4 if PHYSICAL_GIB >= 24 else 2))
+    AR_ENGINE = os.environ.get("YUE2_AR_ENGINE", "mlx" if PHYSICAL_GIB >= 24 else "torch")
 ANE_MAX_FRAMES = 12288    # MIL v7 compiles up to here (9216 x 14336 verified); 12288 x 14336 is refused, and a
                           # refused compile fails within seconds and falls back to the GPU
 # PyTorch's Metal backend encodes every thread into one command buffer, so all PyTorch GPU work
@@ -124,11 +130,17 @@ def pipeline():
         lean = device == "mps" and os.environ.get("YUE2_LEAN", "1") != "0"
         # The VAE decodes in tiles; smaller tiles halve its activation peak (about 3.6 GB at 1024
         # frames) on machines where the whole memory is shared with the model.
-        PIPE = YuE2Pipeline.from_pretrained("m-a-p/YuE2-3B", device=device, progress=False, lean=lean,
-                                            vae_core_frames=1024 if PHYSICAL_GIB >= 24 else 512)
-        log(f"Physical memory {PHYSICAL_GIB:.0f} GB: {'lean' if lean else 'full'} model, VAE tile {PIPE.vae_core_frames} frames, "
-            f"token batches of up to {MAX_BATCH} on {'MLX with 8-bit weights' if token_engine() == 'mlx' else 'PyTorch'}, "
-            f"resources {'overlap' if CONCURRENT else 'take turns'}")
+        if WINDOWS:
+            if device != "cuda" or not torch.cuda.is_bf16_supported():
+                raise RuntimeError("YuE Studio requires a BF16-capable NVIDIA GPU and the CUDA build of PyTorch.")
+            budget = torch.cuda.get_device_properties(0).total_memory / 2**30
+            PIPE = YuE2Pipeline.from_pretrained(device="cuda", low_vram=True, memory_budget_gib=budget,
+                                                quantization="none", vae_core_frames=512, progress=False)
+            log(f"{torch.cuda.get_device_name(0)} · BF16 original weights · FP32 audio decoder")
+        else:
+            PIPE = YuE2Pipeline.from_pretrained("m-a-p/YuE2-3B", device=device, progress=False, lean=lean,
+                                                vae_core_frames=1024 if PHYSICAL_GIB >= 24 else 512)
+            log(f"Physical memory {PHYSICAL_GIB:.0f} GiB, token batches up to {MAX_BATCH} on {token_engine()}")
         PIPE._load_model()
         log(f"Model ready in {time.perf_counter() - t0:.0f} s")
     elif PIPE._model is None:                        # dropped while idle
@@ -150,6 +162,15 @@ def token_engine():
 
 def generate_tokens(model, *args, **kwargs):
     """The batched token decoder on the configured engine (same interface either way)."""
+    if WINDOWS:
+        from yue2.sampling import generate_tokens as generate_one
+        prefixes, sampling, seeds, phase = args
+        def report(stage, token):
+            kwargs["on_token"](0, stage, token)
+        tokens, timing, truncated = generate_one(model, prefixes[0], sampling, seeds[0], phase,
+                                                cancelled=kwargs["cancelled"], on_token=report,
+                                                legacy_off=kwargs.get("legacy_off", False))
+        return [(tokens, timing, truncated)], timing
     if token_engine() == "mlx":
         from yue2 import ar_mlx
         if getattr(model, "_yue2_ar_mlx", None) is None:
@@ -492,7 +513,7 @@ class Scheduler:
         # move across when granted). Only when no batch runs and no queued song outranks it.
         elif cand is not None and q is None and self.token_batch is None and (CONCURRENT or not running):
             self.gpu_synth = cand; cand.state = SYNTHING
-            starts.append((run_gpu, cand))
+            starts.append((run_cuda if WINDOWS else run_gpu, cand))
         return starts
 
     def gpu_wanted_elsewhere(self):
@@ -609,7 +630,8 @@ def run_batch(batch):
         for s in songs:
             s.set_state(TOKENIZING, "generating song tokens")
         limits = [s.limit for s in songs]
-        sampling = dataclasses.replace(pipe.generation_config.semantic, max_tokens=max(limits))
+        sampling = dataclasses.replace(pipe.generation_config.semantic, max_tokens=max(limits),
+                                       min_tokens=min(pipe.generation_config.semantic.min_tokens, max(limits)))
 
         released = set()
         def release_song(i, tokens, t, truncated):
@@ -622,7 +644,7 @@ def run_batch(batch):
                 SCHED.finish(s, CANCELLED, "stopped"); return
             log(f"Song tokens for {s.label}: {len(tokens)} ({t['seconds']:.0f} s)" + (", truncated" if truncated else "")
                 + ("; Neural Engine" if s.wants_ane else "; GPU"))
-            s.set_state(SYNTH_WAIT, "waiting", engine="ane" if s.wants_ane else "mlx")
+            s.set_state(SYNTH_WAIT, "waiting", engine="ane" if s.wants_ane else GPU_ENGINE)
             SCHED.tick()                                   # synthesis can start while the batch continues
         def on_row_done(i, tokens, t):
             if i not in released:
@@ -632,7 +654,7 @@ def run_batch(batch):
                                                legacy_off=(songs[0].mode == "off"), cancelled=cancelled,
                                                on_token=reporter("semantic", max(limits), max(len(p.prefix) for p in plans)),
                                                lock=TORCH_LOCK, on_row_done=on_row_done, limits=limits)
-        log(f"Batch done: {[len(r[0]) for r in rows]} tokens in {timing['seconds']:.0f} s ({1000 * (timing['mean_step_seconds'] or 0):.0f} ms per step)")
+        log(f"Batch done: {[len(r[0]) for r in rows]} tokens in {timing['seconds']:.0f} s ({1000 * (timing.get('mean_step_seconds', 1 / max(timing.get('output_tps', 1), 0.001)) or 0):.0f} ms per step)")
         for i, (tokens, t, truncated) in enumerate(rows):
             if i in released:
                 songs[i].timing = t
@@ -793,7 +815,7 @@ def run_remote(song):
         t0 = time.perf_counter()
         try:
             latents = synthesize(model, song.plan.prefix, song.codec, song.seed, engine="remote", remote=client,
-                                 offload_ar=pipe.offload_ar, **kwargs)
+                                 offload_ar=pipe.offload_ar, low_vram=pipe.low_vram, **kwargs)
         except (RemoteError, OSError) as exc:
             reason = brief(exc, 120)                  # the song row and the remote status show this line
             log_full_error(f"{client.label()} said", exc)
@@ -803,7 +825,7 @@ def run_remote(song):
                 song.remote_failed = True
                 log(f"{client.label()} cannot run {song.label} ({reason}); it will use the Mac")
             release()
-            song.set_state(SYNTH_WAIT, "waiting", engine="ane" if song.wants_ane else "mlx")
+            song.set_state(SYNTH_WAIT, "waiting", engine="ane" if song.wants_ane else GPU_ENGINE)
             SCHED.tick(); return
         song.latents = latents.detach().float().cpu().numpy()
         song.nar_seconds = time.perf_counter() - t0
@@ -819,6 +841,31 @@ def run_remote(song):
         SCHED.finish(song, CANCELLED, "stopped")
     except Exception as exc:
         release()
+        fail(song, exc)
+
+
+def run_cuda(song):
+    """Run the original acoustic solver with BF16 experts moved between RAM and VRAM."""
+    from yue2.nar import synthesize
+    try:
+        pipe, model = acquire_model()
+        kwargs, _, _ = synth_common(song, model, pipe)
+        song.used_engine = "cuda"
+        song.set_state(SYNTHING, "synthesizing on CUDA", engine="cuda")
+        start = time.perf_counter()
+        latents = synthesize(model, song.plan.prefix, song.codec, song.seed, engine="torch",
+                             low_vram=True, **kwargs)
+        song.latents = latents.float().cpu().numpy()
+        song.nar_seconds = time.perf_counter() - start
+        if song.cancel.is_set():
+            raise InterruptedError("stopped")
+        with SCHED.cv:
+            SCHED.gpu_synth = None
+            song.set_state(RENDER_WAIT, "waiting", engine="cuda")
+        SCHED.tick()
+    except InterruptedError:
+        SCHED.finish(song, CANCELLED, "stopped")
+    except Exception as exc:
         fail(song, exc)
 
 
@@ -900,7 +947,8 @@ def run_render(song):
     from yue2.pipeline import SemanticResult, SongResult
     from yue2.storage import identity
     try:
-        pipe, _ = acquire_model()
+        with MODEL_LOCK:
+            pipe = pipeline()
         song.set_state(RENDERING, "decoding waveform", engine=song.used_engine)
         rate, seen = Rate(), [0]
         rate.add(0)
@@ -917,7 +965,8 @@ def run_render(song):
             raise InterruptedError("stopped")
         plan = song.plan
         config = pipe.effective_config(plan.request)
-        config.update({"execution": "eager_batched", "nar_engine": song.used_engine, "ode_steps": song.steps, "quality": song.quality})
+        config["generation"]["ode_steps"] = song.steps
+        config.update({"execution": (song.timing or {}).get("execution", "eager_batched"), "nar_engine": song.used_engine, "ode_steps": song.steps, "quality": song.quality})
         semantic = SemanticResult(plan, song.codec, song.timing or {}, song.truncated)
         result_song = SongResult(audio, 48000, semantic, song.latents, config, pipe.weights,
                                  {"semantic": song.timing or {}, "nar_seconds": song.nar_seconds, "vae_seconds": time.perf_counter() - t1},
@@ -1149,8 +1198,11 @@ def release(deep=False):
     and the compiled ANE programs. Call under MODEL_LOCK with no live songs."""
     global PIPE
     import gc, torch
-    before = footprint_mb()
+    before = None if WINDOWS else footprint_mb()
     if PIPE is not None and PIPE._model is not None:
+        if WINDOWS:
+            PIPE.close()
+            return
         model = PIPE._model
         model._yue2_mlx_weights = None
         model._yue2_ar_mlx = None
@@ -1180,7 +1232,7 @@ def release(deep=False):
     gc.collect()
     if torch.backends.mps.is_available():
         torch.mps.empty_cache()
-    after = footprint_mb()
+    after = None if WINDOWS else footprint_mb()
     if before is not None and after is not None:
         log(f"{'Unloaded the model' if deep else 'Released working memory'}: {before / 1024:.1f} GB -> {after / 1024:.1f} GB")
 

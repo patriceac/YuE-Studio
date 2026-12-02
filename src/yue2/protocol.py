@@ -115,6 +115,25 @@ class SongRequest:
         return asdict(self)
 
 
+def make_request(style=None, lyrics=None, *, tags=None, **kwargs):
+    if style is not None and tags is not None and style != tags:
+        raise ValueError("style and tags are aliases and cannot disagree")
+    style = tags if style is None else style
+    if style is None or lyrics is None:
+        raise ValueError("Provide style and lyrics")
+    return SongRequest(style=style, lyrics=lyrics, **kwargs)
+
+
+def preflight(kwargs, config=None):
+    """Validate a request and sampling overrides without loading models."""
+    config = config or GenerationConfig()
+    request = make_request(**{k: v for k, v in kwargs.items()
+                              if k not in {"abc_sampling", "semantic_sampling"}})
+    resolve_sampling(kwargs.get("abc_sampling"), config.abc)
+    resolve_sampling(kwargs.get("semantic_sampling"), config.semantic)
+    return request
+
+
 def token_prefixes(request, tokenizer, abc_ids=None):
     """The prompt for the planner (``abc_ids`` None) or for the semantic stage (exact score IDs).
 

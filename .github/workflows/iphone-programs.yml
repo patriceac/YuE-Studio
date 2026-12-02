@@ -1,0 +1,28 @@
+name: iPhone synthesis programs for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-bf16]
+    paths: ['tools/build_phone_programs.py', '.github/workflows/iphone-programs.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        rows: [512, 1024, 1536, 2048, 2560, 3072, 3584, 4096]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install coremltools==9.0 numpy==1.26.4
+      - run: python tools/build_phone_programs.py --rows ${{ matrix.rows }} --output programs
+        env:
+          PYTHONPATH: src
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-programs-${{ matrix.rows }}
+          path: programs/*.mlpackage/
+
