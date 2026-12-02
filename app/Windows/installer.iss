@@ -1,7 +1,7 @@
 [Setup]
 AppId={{ABF7E559-E8BF-4BED-8EE8-72705105D730}
 AppName=YuE Studio
-AppVersion=0.7.0
+AppVersion=0.8.0
 AppPublisher=YuE Studio contributors
 AppPublisherURL=https://github.com/patriceac/YuE-Studio
 DefaultDirName={localappdata}\Programs\YuE Studio
@@ -13,7 +13,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 UninstallDisplayIcon={app}\YuEStudio.exe
-OutputBaseFilename=YuE-Studio-Windows-0.7.0-x64
+OutputBaseFilename=YuE-Studio-Windows-0.8.0-x64
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern

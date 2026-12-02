@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' https://songs.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><script defer src="rehearsal.js"></script><script defer src="studio.js"></script></head><body>
-<header><span id="hardware">Local studio</span><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><script defer src="rehearsal.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><link rel="stylesheet" href="artists.css"></head><body>
+<header><span id="hardware">Local studio</span><button type="button" class="accent small" id="artistsBtn">Artists</button><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
 <main><section class="pane compose"><h1>Compose</h1><form id="form">
 <label class="line"><b>Title</b><input id="title" placeholder="Choose from lyrics" maxlength="120"></label>
 <label class="line"><b>Style</b><input id="style" list="styles" required><datalist id="styles"><option>Atmospheric pop, warm female vocal, driving drums</option><option>Acoustic folk, intimate lead vocal and fingerpicked guitar</option></datalist></label>
@@ -27,6 +27,40 @@
     <button id="cancelDelete" type="button" data-close autofocus>Cancel</button>
     <button id="confirmDelete" type="button">Delete</button>
   </div>
+</dialog>
+<dialog id="artists" aria-labelledby="artistsTitle">
+ <div class="artist-header"><h2 id="artistsTitle">Artist library</h2><button type="button" id="closeArtists" aria-label="Close artist library">×</button></div>
+ <div class="artist-body">
+  <aside class="artist-sidebar"><button type="button" id="addArtist">＋ Add</button><div id="artistList"></div></aside>
+  <section id="artistDetail" aria-label="Selected artist"></section>
+ </div>
+ <audio id="voiceSample"></audio>
+</dialog>
+<dialog id="editArtist" aria-labelledby="editArtistTitle">
+ <form id="artistForm">
+  <h2 id="editArtistTitle">Add artist</h2>
+  <div class="artist-fields">
+   <label>Entry type<select id="entryKind"><option value="artist">Artist</option><option value="group">Group</option></select></label>
+   <label>Name<input id="artistName" required maxlength="100"></label>
+   <label id="voiceTypeField">Voice type<select id="artistVoiceType"><option value="">Unspecified</option><option value="female">Female</option><option value="male">Male</option></select></label>
+   <label id="artistDescLabel"><span id="artistDescText">Voice description</span><textarea id="artistDescription" rows="3"></textarea></label>
+   <fieldset id="memberFields" hidden><legend>Members</legend><div id="artistMembers"></div></fieldset>
+  </div>
+  <div class="actions"><button type="button" data-close>Cancel</button><button class="accent">Save</button></div>
+ </form>
+</dialog>
+<dialog id="editVoice" aria-labelledby="editVoiceTitle">
+ <form id="artistVoiceForm">
+  <h2 id="editVoiceTitle">Add voice version</h2>
+  <div class="artist-fields">
+   <label id="voiceArtistField">Artist<select id="voiceArtist"></select></label>
+   <label id="voiceTrackField">Vocal track<select id="voiceTrack"></select></label>
+   <label>Version name<input id="voiceLabel" required></label>
+   <label id="guideVariantField">Guide voice<select id="guideVariant"><option value="f1">Feminine 1</option><option value="f2">Feminine 2</option><option value="f3">Feminine 3</option><option value="f4">Feminine 4</option><option value="m1">Masculine 1</option><option value="m2">Masculine 2</option><option value="m3">Masculine 3</option><option value="m4">Masculine 4</option></select></label>
+   <label id="guideLanguageField">Voice language<input id="guideLanguage" value="fr"></label>
+  </div>
+  <div class="actions"><button type="button" data-close>Cancel</button><button class="accent" id="saveVoice">Save version</button></div>
+ </form>
 </dialog>
 <dialog id="settings"><div class="sectionhead"><h2>Studio settings</h2><button data-close>Close</button></div><div class="settingsgrid">
 <label>Planning<select id="cot"><option value="full">Melody and chords</option><option value="melody">Melody only</option><option value="off">Direct generation</option></select></label>

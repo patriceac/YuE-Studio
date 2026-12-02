@@ -87,6 +87,8 @@ def render_take(library, run, request):
                     entry["guide"] = {key: track[key] for key in ("voice", "language", "gain", "pan", "notes") if key in track}
                 elif "guide" in track:
                     entry["guide"] = track["guide"]
+                if "artist_voice" in track:
+                    entry["artist_voice"] = track["artist_voice"]
                 stored.append(entry)
             output = stack.enter_context(sf.SoundFile(folder / "audio.flac", "w", rate, 2, subtype="PCM_24"))
             for start in range(0, frames, 65536):

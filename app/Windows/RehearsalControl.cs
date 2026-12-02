@@ -107,8 +107,14 @@ sealed partial class Studio
             case "studio_mix":
             case "studio_move_entrance":
                 if (tool=="studio_move_entrance") SongDeletion.CompletedFolder(Library,SongDir(S(args,"source")));
-                else if (args.ContainsKey("source")) throw new ArgumentException("Use studio_move_entrance for a revision.");
+                else {
+                    if (args.ContainsKey("source")) throw new ArgumentException("Use studio_move_entrance for a revision.");
+                    BindArtistVoices(args);
+                }
                 return await MixRehearsal(args);
+            case "studio_artists": case "studio_save_artist": case "studio_artist_photo":
+            case "studio_save_voice": case "studio_set_active_voice": case "studio_play_voice": case "studio_open_artists":
+                return await ArtistCommand(tool,args);
             default: throw new ArgumentException("Unknown Studio tool.");
         }
     }

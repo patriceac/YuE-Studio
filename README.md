@@ -16,6 +16,8 @@ Keep Studio open for local MCP control. Register its stdio adapter once with `co
 
 For an exact entrance edit, `studio_mix` creates a layered take from aligned recordings. It also accepts a backing recording plus individual synthetic guide voices with timed syllables and MIDI pitches. An upgrading installation can add the offline guide voices through **Settings → Verify / repair runtime**. The first mix defines named lyric anchors in seconds. `studio_move_entrance` creates a new take from the saved tracks and an updated sheet, opening the selected tracks at another anchor. Both versions appear in **Completed**. An existing stereo-only YuE recording needs separate vocal sources for this workflow.
 
+**Artist library (Windows 0.8).** Open **Artists** to add performers, build groups, and attach photos. Use **Add voice version** to generate a short guide sample or **Keep this voice** on a layered rehearsal take. Use **Use this voice** to choose a version for future takes. In MCP, list artists with `studio_artists` and name the artist on a guide track in `studio_mix`. An optional `voice_version` selects a specific version. Each mix records the voice used alongside its rendered track. The artist library and its media live in the Studio data folder.
+
 To build the installer you need the .NET 8 SDK or newer, uv, Inno Setup 6, and the iPhone program artifacts from the [build workflow](https://github.com/patriceac/YuE-Studio/actions/workflows/iphone-programs.yml). Extract its artifacts into `.studio-local/phone-build`, then run `app/Windows/build.ps1` from PowerShell. The installer lands in `.studio-local/dist`.
 
 ## macOS

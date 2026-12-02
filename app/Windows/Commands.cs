@@ -10,6 +10,22 @@ sealed partial class Studio
     {
         var cmd=S(msg,"cmd");
         switch(cmd) {
+            case "artists":
+                Post(new { @event="artists", entries=await ArtistCommand("studio_artists",msg), selected=S(msg,"selected") }); break;
+            case "artist_command":
+                try {
+                    await ArtistCommand(S(msg,"action"),msg);
+                    Post(new { @event="artistSaved", dialog=S(msg,"dialog") });
+                } catch (Exception ex) { Post(new { @event="artistError", message=ex.Message }); }
+                break;
+            case "artist_photo":
+                using (var photo=new OpenFileDialog{Filter="Photos|*.jpg;*.jpeg;*.png;*.webp"})
+                    if (photo.ShowDialog(this)==DialogResult.OK) ArtistChanged(Artists.SetPhoto(S(msg,"artist"),photo.FileName));
+                break;
+            case "artist_take":
+                var tracks=TakeTracks(S(msg,"path"),out _).Where(t=>t?["guide"]!=null)
+                    .Select(t=>S(t!.AsObject(),"name")).ToArray();
+                Post(new { @event="artistTake",path=S(msg,"path"),tracks,entries=await ArtistCommand("studio_artists",msg) }); break;
             case "init": StartWorker(); State(); Scan(); break;
             case "refresh": Scan(); break;
             case "restart": RequireIdle(); StopProcess(worker); worker=null; StartWorker(); break;

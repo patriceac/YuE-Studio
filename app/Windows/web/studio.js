@@ -134,6 +134,7 @@ function row(s){
   r.append(more);
  }
  if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.lyrics||"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
+ if(s.stage==="ready"&&s.quality==="mix")m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
  if(s.stage==="ready"&&s.quality!=="mix")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
 }
@@ -150,6 +151,9 @@ function draw(){
 }
 function receive(m){
  switch(m.event){
+ case "artists":case "artistTake":receiveArtists(m);break;
+ case "artistError":artistError(m.message);break;
+ case "artistSaved":if(m.dialog)close(m.dialog);break;
  case "state":updateState(m);break;
  case "library":{const seen=new Set(m.items.map(s=>s.path));for(const [p,s] of songs)if(["ready","stalled"].includes(s.stage)&&!seen.has(p))songs.delete(p);for(const s of m.items)if(!activeStages.includes(songs.get(s.path)?.stage))merge(s.path,s);draw();break}
  case "started":for(const s of m.songs)merge(s.path,{...s,title:m.title||songs.get(s.path)?.title,run:m.job,stage:"queued"});draw();break;
@@ -182,7 +186,11 @@ function controlStudio(action, args) {
   choose("inputMode","sheet");showInputMode();autoTitle="";persist();return {title:args.title};
  }
  if(action==="request")return formRequest();
- if(action==="pause"){audio.pause();return {playing:false}}
+ if(action==="open_artists"){
+  show("artists");send("artists",args);return {selected:args.selected};
+ }
+ if(action==="play_voice"){playVoiceSample(args.sample);return {sample:args.sample}}
+ if(action==="pause"){audio.pause();$("voiceSample").pause();return {playing:false}}
  if(action==="play"){
   const song=songs.get(args.path);
   if(!song?.url||song.stage!=="ready")return {error:"Choose a completed take."};

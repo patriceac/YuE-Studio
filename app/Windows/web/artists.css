@@ -1,0 +1,103 @@
+#artists {
+  width: min(974px, 85vw);
+  max-height: 85vh;
+  padding: 0;
+  background: #191a1c;
+  border-color: #67696c;
+}
+#artists::backdrop { background: #0007 }
+.artist-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 22px;
+  min-height: 55px;
+  background: #202123;
+  border-bottom: 1px solid #47484b;
+}
+.artist-header h2 { margin: 0; font-size: 1.65rem }
+#closeArtists { background: transparent; border: 0; font-size: 1.5rem; padding: 2px 0 2px 8px }
+
+.artist-body { display: grid; grid-template-columns: minmax(155px, 32%) minmax(0, 1fr) }
+.artist-sidebar { padding: 15px 14px; border-right: 1px solid #414246 }
+#addArtist { margin: 0 7px 10px }
+#artistList { max-height: min(62vh, 500px); overflow: auto }
+.artist-row {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-bottom: 1px solid #333537;
+  min-height: 58px;
+  border-radius: 0;
+  background: transparent;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.artist-row[aria-pressed="true"] { border-color: var(--amber); border-radius: 8px; background: #262627 }
+.artist-row:hover { background: #27282a }
+.artist-row > span { overflow-wrap: anywhere }
+.artist-portrait, .artist-initial {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border: 1px solid #3b3d40;
+  border-radius: 8px;
+  flex: none;
+}
+.artist-initial { display: grid; place-items: center; background: #26272a; color: var(--muted) }
+#artistDetail { display: flex; flex-direction: column; padding: 18px 22px 0; min-width: 0 }
+.artist-hero { display: flex; align-items: flex-start; gap: clamp(14px, 2.4vw, 29px); margin-bottom: 13px }
+.artist-hero .artist-portrait, .artist-hero .artist-initial {
+  width: clamp(92px, 18vw, 218px);
+  height: clamp(92px, 18vw, 218px);
+}
+.artist-hero .artist-initial { font-size: 3rem }
+.artist-info { min-width: 0 }
+.artist-info h3 { margin: 8px 0 2px; font-size: 1.9rem; overflow-wrap: anywhere }
+.artist-info button { margin-top: 13px }
+.artist-group { margin: 2px 0; color: var(--muted) }
+.artist-metadata { display: grid; grid-template-columns: minmax(112px, 29%) 1fr; margin: 0 0 16px }
+.artist-metadata dt, .artist-metadata dd { margin: 0; padding: 10px 0; border-bottom: 1px solid #45474a }
+.artist-metadata dd { white-space: pre-wrap; overflow-wrap: anywhere }
+.artist-voices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #242527;
+  padding: 8px 12px;
+  border: 1px solid #525457;
+  border-radius: 7px;
+  margin-bottom: 14px;
+}
+.artist-voices > :first-child { margin-right: auto }
+.artist-voices select { min-width: 0; max-width: 100% }
+.artist-voices .hint { margin: 3px 0 }
+.artist-actions { margin-top: auto; padding: 14px 0; display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #414246; flex-wrap: wrap }
+.artist-member-list { margin-bottom: 16px }
+.artist-member-list h4 { margin: 0 0 5px }
+.artist-member-list .artist-row { width: auto; display: inline-flex; gap: 8px }
+.artist-member-list .artist-portrait, .artist-member-list .artist-initial { width: 36px; height: 36px }
+.artist-fields { display: grid; gap: 12px }
+.artist-fields label > :is(input:not([type=checkbox]), select, textarea) { display: block; width: 100%; margin-top: 5px }
+#artistMembers { display: flex; flex-wrap: wrap; gap: 9px 15px }
+#artistMembers label { display: flex; align-items: center; gap: 5px }
+.artist-empty { align-self: center; margin: auto }
+@media (max-width: 760px) {
+  #artists { width: 94vw }
+  #artistDetail, .artist-sidebar { padding-left: 10px; padding-right: 10px }
+  .artist-body { grid-template-columns: minmax(104px, 29%) minmax(0, 1fr) }
+  .artist-row { gap: 7px; padding-left: 5px; padding-right: 4px }
+  .artist-row .artist-portrait, .artist-row .artist-initial { width: 38px; height: 38px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #artists[open] { animation: artist-dialog-in 100ms ease-out }
+  .artist-row { transition: background-color 100ms, border-color 100ms }
+  @keyframes artist-dialog-in { from { opacity: .8; transform: translateY(3px) } }
+}

@@ -88,3 +88,18 @@ class GuideVoice:
         lane *= gain / max(.001, np.max(np.abs(lane)))
         channels = (math.sqrt((1-pan)/2), math.sqrt((1+pan)/2))
         sf.write(path, np.column_stack([lane*c for c in channels]), rate, subtype="PCM_24")
+
+
+if __name__ == "__main__":
+    import sys
+
+    path, variant, language = sys.argv[1:]
+    syllables, pitches = (["Je", "chante", "ce", "soir"], [62, 65, 64, 62]) if language.startswith("fr") else (
+        ["Sing", "with", "me", "now"], [62, 65, 64, 62])
+    notes = [{"syllable": word, "start": i * .48 + .03, "duration": .47 if i < 3 else .85, "midi": pitch}
+             for i, (word, pitch) in enumerate(zip(syllables, pitches, strict=True))]
+    try:
+        GuideVoice().write(path, {"notes": notes, "voice": variant, "language": language}, 44100, 110250)
+    except Exception as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

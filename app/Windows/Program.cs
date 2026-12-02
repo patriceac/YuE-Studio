@@ -66,6 +66,8 @@ sealed partial class Studio : Form
                 var core = web.CoreWebView2;
                 core.SetVirtualHostNameToFolderMapping("studio.yue.local",Path.Combine(app,"web"),CoreWebView2HostResourceAccessKind.DenyCors);
                 core.SetVirtualHostNameToFolderMapping("songs.yue.local",Library,CoreWebView2HostResourceAccessKind.Allow);
+                var artistMedia=Directory.CreateDirectory(Path.Combine(root,"artists","media")).FullName;
+                core.SetVirtualHostNameToFolderMapping("artists.yue.local",artistMedia,CoreWebView2HostResourceAccessKind.DenyCors);
                 core.NavigationStarting += (_,e) => e.Cancel = e.Uri != "https://studio.yue.local/index.html";
                 core.NewWindowRequested += (_,e) => e.Handled = true;
                 core.WebMessageReceived += async (_,e) => {

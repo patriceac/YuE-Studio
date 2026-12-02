@@ -24,12 +24,37 @@ note = schema({"syllable": string("Sung syllable"), "phones": string("Optional e
                "start": number, "duration": number, "midi": number, "language": string("Optional language override")},
               ["syllable", "start", "duration", "midi"])
 track = schema({"name": string("Unique performer or backing track"), "path": string("Absolute path to aligned audio"),
+                "artist": string("Saved artist ID or name. Use with notes instead of a raw voice."),
+                "voice_version": string("Pinned saved voice version ID. Omit to use the artist's active version."),
                 "entrance": string("Anchor name; omit for an ungated recording"),
                 "voice": string("Guide voice variant, e.g. f1, f3, m1 or m3"), "language": string("e.g. fr or en-us"),
                 "notes": {"type": "array", "items": note, "description": "Use instead of path for a sung guide. Times in seconds."},
-                "pan": number, "gain": number}, ["name"])
+                "pan": number, "gain": number})
+
+artist = {"artist": string("Artist ID or exact name")}
+version = {"version": string("Saved voice version ID")}
 
 TOOLS = {
+    "studio_artists": ("List the local artist library, groups, portraits and saved voice versions.", schema({})),
+    "studio_save_artist": ("Create or edit an individual artist or group. To assign artists to a group, set its members.",
+        schema({"id": string("Existing entry ID for editing"), "name": string("Artist or group name"),
+                "kind": {"enum": ["artist","group"]}, "voice_type": {"enum": ["","female","male"]},
+                "description": string("Voice or group description"),
+                "members": {"type":"array","items":{"type":"string"},"description":"Group member IDs or names"}},
+               ["name","kind"])),
+    "studio_artist_photo": ("Copy a local JPG, PNG or WebP to the artist library. Pass an empty path to detach the photo.",
+        schema({**artist, "path": string("Absolute path to the photo")}, ["artist","path"])),
+    "studio_save_voice": ("Save a new guide voice version and its playable sample. Supply variant and language for a comparison sample, "
+        "or source and track to keep a guide voice used in a layered take. Select activate only when choosing this voice.",
+        schema({**artist, "label": string("Version label"), "variant": string("Guide voice variant, e.g. f3, f1, m3, m1"),
+                "language": string("eSpeak language, e.g. fr or en-us"), "source": string("Completed take audio.flac"),
+                "track": string("Name of the voice track in the take"), "activate":{"type":"boolean"}},
+               ["artist","label"])),
+    "studio_set_active_voice": ("Select a saved voice for future tracks by the artist.",
+        schema({**artist, **version}, ["artist","version"])),
+    "studio_open_artists": ("Open the artist library in Studio, optionally on a specific artist.", schema(artist)),
+    "studio_play_voice": ("Play the saved audition sample in Studio. Omit version to play the active voice.",
+        schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
     "studio_set_sheet": ("Open or revise the rehearsal sheet in Compose.", schema({**sheet, "abc": string("Optional complete ABC score"),
                                                                                    "instrumental": {"type":"boolean"}}, sheet)),
@@ -88,7 +113,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.7.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.8.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

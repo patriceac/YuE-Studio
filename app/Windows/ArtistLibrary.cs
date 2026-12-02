@@ -1,0 +1,111 @@
+using System.Text.Json;
+
+namespace YuEStudio;
+
+internal sealed record SavedVoice(string Id, string Label, string Variant, string Language, string Sample,
+    string Engine = "espeak-praat-v1", string? SourceTake = null, string? SourceTrack = null);
+
+internal sealed record ArtistEntry(string Id, string Name, string Kind, string VoiceType, string Description,
+    string? Photo, string[] Members, SavedVoice[] Voices, string? ActiveVoice);
+
+internal sealed class ArtistLibrary
+{
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    readonly string catalog;
+    readonly List<ArtistEntry> entries;
+    internal string Media { get; }
+    internal IReadOnlyList<ArtistEntry> Entries => entries;
+
+    internal ArtistLibrary(string root)
+    {
+        var folder = Path.Combine(root, "artists");
+        Media = Directory.CreateDirectory(Path.Combine(folder, "media")).FullName;
+        catalog = Path.Combine(folder, "library.json");
+        entries = File.Exists(catalog)
+            ? JsonSerializer.Deserialize<List<ArtistEntry>>(File.ReadAllText(catalog), Json) ?? throw new IOException("Invalid artist library.")
+            : [];
+    }
+
+    internal ArtistEntry Find(string key) =>
+        entries.FirstOrDefault(e => e.Id == key || string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))
+        ?? throw new ArgumentException($"Artist or group '{key}' was not found.");
+
+    internal ArtistEntry Save(string id, string name, string kind, string voiceType, string description, string[] members)
+    {
+        name = name.Trim();
+        if (name.Length is < 1 or > 100) throw new ArgumentException("Enter an artist or group name.");
+        if (entries.Any(e => e.Id != id && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("Choose a different name.");
+        if (kind is not ("artist" or "group") || voiceType is not ("" or "female" or "male"))
+            throw new ArgumentException("Choose a valid entry and voice type.");
+        var previous = id == "" ? null : Find(id);
+        if (previous != null && previous.Kind != kind) throw new ArgumentException("The entry type is fixed.");
+        if (kind == "artist" && members.Length > 0) throw new ArgumentException("Add members to a group.");
+        var memberIds = members.Select(Find).Select(e => e.Kind == "artist" ? e.Id
+            : throw new ArgumentException("Group members must be individual artists.")).Distinct().ToArray();
+        return Put(new ArtistEntry(previous?.Id ?? Guid.NewGuid().ToString("N"), name, kind, voiceType,
+            description.Trim(), previous?.Photo, memberIds, previous?.Voices ?? [], previous?.ActiveVoice));
+    }
+
+    ArtistEntry Put(ArtistEntry updated)
+    {
+        var next = entries.ToList();
+        var index = next.FindIndex(e => e.Id == updated.Id);
+        if (index >= 0) next[index] = updated; else next.Add(updated);
+        var temporary = catalog + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(next, Json));
+        File.Move(temporary, catalog, overwrite:true);
+        entries.Clear();
+        entries.AddRange(next);
+        return updated;
+    }
+
+    internal ArtistEntry SetPhoto(string key, string path)
+    {
+        var entry = Find(key);
+        if (path.Length == 0) return Put(entry with { Photo = null });
+        using var source = File.OpenRead(path);
+        if (source.Length is < 12 or > 20_000_000) throw new ArgumentException("Choose a JPG, PNG or WebP under 20 MB.");
+        Span<byte> header = stackalloc byte[12];
+        source.ReadExactly(header);
+        var extension = header[..8].SequenceEqual(new byte[] {137,80,78,71,13,10,26,10}) ? ".png"
+            : header[..3].SequenceEqual(new byte[] {255,216,255}) ? ".jpg"
+            : header[..4].SequenceEqual("RIFF"u8) && header[8..].SequenceEqual("WEBP"u8) ? ".webp"
+            : throw new ArgumentException("Choose a JPG, PNG or WebP photo.");
+        var photo = Guid.NewGuid().ToString("N") + extension;
+        var target = Path.Combine(Media, photo);
+        try {
+            using (var output = File.Create(target)) { source.Position = 0; source.CopyTo(output); }
+            return Put(entry with { Photo = photo });
+        } catch { File.Delete(target); throw; }
+    }
+
+    internal ArtistEntry SaveVoice(string key, string label, string variant, string language, string sample, bool activate, string? sourceTake = null, string? sourceTrack = null)
+    {
+        var artist = Find(key);
+        if (artist.Kind != "artist") throw new ArgumentException("Save a voice to an individual artist.");
+        if (string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(variant) || string.IsNullOrWhiteSpace(language))
+            throw new ArgumentException("Enter a label, voice variant and language.");
+        var id = Guid.NewGuid().ToString("N");
+        var voice = new SavedVoice(id, label.Trim(), variant, language, id + Path.GetExtension(sample),
+            SourceTake:sourceTake, SourceTrack:sourceTrack);
+        var target = Path.Combine(Media, voice.Sample);
+        File.Copy(sample, target);
+        try { return Put(artist with { Voices = [.. artist.Voices, voice], ActiveVoice = activate ? id : artist.ActiveVoice }); }
+        catch { File.Delete(target); throw; }
+    }
+
+    internal SavedVoice Voice(ArtistEntry artist, string? id)
+    {
+        id = string.IsNullOrWhiteSpace(id) ? artist.ActiveVoice : id;
+        return artist.Voices.FirstOrDefault(v => v.Id == id)
+            ?? throw new ArgumentException($"Choose a saved voice version for {artist.Name}.");
+    }
+
+    internal ArtistEntry SetActive(string key, string id)
+    {
+        var entry = Find(key);
+        if (id.Length == 0) throw new ArgumentException("Select a voice version.");
+        return Put(entry with { ActiveVoice = Voice(entry, id).Id });
+    }
+}
