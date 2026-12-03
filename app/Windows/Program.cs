@@ -38,6 +38,7 @@ sealed partial class Studio : Form
     readonly Dictionary<string,string> picked = new();
     readonly Dictionary<string,JsonObject> phones = new();
     Process? worker, discovery, auxiliary;
+    StudioWorkerJob? workerJob;
     bool installing, writing, transcribing, connected, closing;
     int pendingSubmits;
     string models, gpu = "NVIDIA CUDA";
@@ -97,6 +98,7 @@ sealed partial class Studio : Form
             StudioWindowPlacement.Save(placementPath, state == FormWindowState.Normal ? Bounds : RestoreBounds,
                 state == FormWindowState.Maximized || (state == FormWindowState.Minimized && lastMaximized));
             closing = true; controlClosed.Cancel();
+            workerJob?.Dispose();
             foreach (var proc in new[] { auxiliary, discovery, worker }) StopProcess(proc);
         };
     }
@@ -155,8 +157,10 @@ sealed partial class Studio : Form
 
     void StartWorker()
     {
-        if (worker is { HasExited:false } || !Installed("runtime")) return;
-        worker = Launch(Python, ["-u",Tool("yue2_worker")], WorkerEvent, exited: code => {
+        if (closing || worker is { HasExited:false } || !Installed("runtime")) return;
+        var job = workerJob ??= new StudioWorkerJob();
+        var launcher = Tool("studio_worker_job");
+        worker = Launch(Python, ["-u",launcher,job.Name,Tool("yue2_worker")], WorkerEvent, exited: code => {
             if (worker is { HasExited:false }) return;
             connected=false; working.Clear(); pendingSubmits=0; transcribing=false;
             Post(new { @event="disconnected", code });
@@ -164,7 +168,7 @@ sealed partial class Studio : Form
             State(); Scan();
         });
         if (discovery is not {HasExited:false})
-            discovery = Launch(Python, ["-u",Tool("discover_phone")], line => {
+            discovery = Launch(Python, ["-u",launcher,job.Name,Tool("discover_phone")], line => {
                 if (JsonNode.Parse(line) is not JsonObject node) return;
                 var name=S(node,"name");
                 if (node["host"] == null) phones.Remove(name); else phones[name]=node;
