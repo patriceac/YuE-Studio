@@ -39,6 +39,7 @@ sealed partial class Studio
 
     JsonNode ArtistChanged(ArtistEntry entry)
     {
+        State();
         Post(new { @event="artists", entries=JsonSerializer.SerializeToNode(Artists.Entries,ArtistJson), selected=entry.Id });
         return JsonSerializer.SerializeToNode(entry,ArtistJson)!;
     }
@@ -111,6 +112,9 @@ sealed partial class Studio
             var key=S(track,"artist");
             track.Remove("artist_voice");
             track.Remove("singing_reference");
+            if (key.Length==0 && track["notes"] is JsonArray && track["voice"]==null)
+                key=Artists.Entries.FirstOrDefault(e=>e.Kind=="artist" &&
+                    e.Name.Equals(S(track,"name"),StringComparison.OrdinalIgnoreCase))?.Id ?? "";
             if (key.Length==0) continue;
             if (track["notes"] is not JsonArray || track["path"]!=null || track["voice"]!=null)
                 throw new ArgumentException("Use notes with a saved artist voice. Replace any manual voice override.");

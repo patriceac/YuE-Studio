@@ -52,9 +52,12 @@ click("cancelSetup",()=>send("cancelSetup"));click("clearLog",()=>{logs=[];$("lo
 function formRequest(){
  const title=$("title").value.trim();
  const sheet=checked("inputMode")==="sheet"?$("sheet").value:null;
- const parsed=sheet!==null?parseRehearsalSheet(sheet):null;
- return {title,style:[ $("style").value, parsed?.directions ].filter(Boolean).join("\n"),lyrics:parsed?parsed.lyrics:$("lyrics").value,
- ...(parsed?{rehearsal_sheet:sheet,sheet_style:$("style").value}:{}),cot:$("cot").value,seed:Number($("seed").value),
+ const source=sheet??$("lyrics").value;
+ const parsed=parseRehearsalSheet(source,state.cast);
+ return {title,style:[ $("style").value, parsed.directions ].filter(Boolean).join("\n"),lyrics:parsed.lyrics,
+ ...(sheet!==null?{rehearsal_sheet:sheet,sheet_style:$("style").value}:{}),
+ ...(parsed.annotated?{authored_lyrics:source,sheet_style:$("style").value,guidance:{cast:parsed.cast,cues:parsed.cues,mode:"prompt"}}:{}),
+ cot:$("cot").value,seed:Number($("seed").value),
  random_seed:checked("seedMode")==="random",batch:Number($("batch").value),max_tokens:Number($("length").value)*25,
  abc:$("abc").value,abc_open:$("abcOpen").checked,quality:checked("quality"),engines:$("phone").value?"gpu+ane":"gpu",instrumental:$("instrumental").checked};
 }
@@ -133,7 +136,7 @@ function row(s){
   if(s.stage==="stalled"){const quality=checked("quality");r.append(button("Synthesize "+quality,()=>rerender(s,quality)))}
   r.append(more);
  }
- if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.lyrics||"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
+ if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
  if(s.stage==="ready"&&s.quality==="mix")m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
  if(s.stage==="ready"&&s.quality!=="mix")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
@@ -164,6 +167,7 @@ function receive(m){
  case "disconnected":for(const s of songs.values())if(activeStages.includes(s.stage)){s.stage="failed";s.detail="Worker stopped"}draw();lastPhone="";break;
  case "error":if(pendingWriter){const r=pendingWriter;pendingWriter=null;submitRequest(r)}notice(m.message);log(m.message);break;
  case "log":log(m.message);break;
+ case "guidanceNotice":notice(m.message);log(m.message);break;
  case "download":$("setupStatus").textContent="Downloading models · "+(m.done/1e9).toFixed(2)+" / "+(m.total/1e9).toFixed(2)+" GB";break;
  case "setupDone":$("setupStatus").textContent=m.success?"Setup complete":"Setup stopped. See the activity log.";break;
  case "remote":$("phoneStatus").textContent=[m.name,m.detail||m.state].filter(Boolean).join(" · ");break;
@@ -186,6 +190,9 @@ function controlStudio(action, args) {
   choose("inputMode","sheet");showInputMode();autoTitle="";persist();return {title:args.title};
  }
  if(action==="request")return formRequest();
+ if(action==="guidance"){
+  return parseRehearsalSheet(args.sheet??$(checked("inputMode")).value,args.catalog??state.cast);
+ }
  if(action==="open_artists"){
   show("artists");send("artists",args);return {selected:args.selected};
  }

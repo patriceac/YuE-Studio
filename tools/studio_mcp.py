@@ -63,6 +63,12 @@ TOOLS = {
     "studio_play_voice": ("Play the saved audition sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
+    "studio_guidance": ("Inspect sung words, named artists and scoped directions in the open composition or supplied text.",
+                        schema({"sheet": string("Optional lyrics or rehearsal sheet to inspect without editing Compose")})),
+    "studio_apply_sheet": ("Apply the open composition's vocal cues to a new mix of a saved layered take. "
+                           "Named singers, joins, solos and soft passages use the original aligned stems. "
+                           "Supply optional revised text or title without changing Compose. Inspect the returned guidance report.",
+                           schema({"source":string("Original layered take audio.flac"),"sheet":sheet["sheet"],"title":sheet["title"]}, ["source"])),
     "studio_set_sheet": ("Open or revise the rehearsal sheet in Compose.", schema({**sheet, "abc": string("Optional complete ABC score"),
                                                                                    "instrumental": {"type":"boolean"}}, sheet)),
     "studio_generate": ("Queue the open composition with the YuE generator. A YuE mix approximates casting directions.",
@@ -75,7 +81,8 @@ TOOLS = {
                     schema({"path": string("Library audio.flac")}, ["path"])),
     "studio_mix": ("Create a layered take from separate, aligned mono/stereo recordings. Supply a common sample rate, "
                    "frame count and time origin. Or supply a backing recording first and individual pitched guide voices using notes. "
-                   "Premix levels with headroom. The app preserves copies of every part.",
+                   "The sheet applies named solos, entrances and soft dynamics at supplied lyric anchors or scored syllables. "
+                   "Qualify repeated anchors as 'section / lyric'. Premix levels with headroom. The app preserves copies of every part.",
                    schema({**sheet, "tracks": {"type": "array", "items": track},
                            "anchors": {"type": "object", "additionalProperties": {"type": "number"},
                                        "description": "Lyric or section labels mapped to seconds from take start"}},
@@ -120,7 +127,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.9.1"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.10.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

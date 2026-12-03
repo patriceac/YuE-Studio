@@ -9,6 +9,7 @@ import tempfile
 
 import numpy as np
 import soundfile as sf
+from rehearsal_cues import apply_levels, compile_mix, sung_words
 
 
 def render_take(library, run, request):
@@ -17,6 +18,8 @@ def render_take(library, run, request):
     anchors = request.get("anchors")
     tracks = request.get("tracks")
     parent = request.get("source")
+    guidance = request.get("guidance")
+    automation, report = {}, None
     if parent:
         original = Path(parent).resolve()
         if original.name != "audio.flac" or original.parents[2] != library:
@@ -25,13 +28,28 @@ def render_take(library, run, request):
         anchors, tracks = metadata["anchors"], metadata["tracks"]
         previous = json.loads((original.parent / "request.json").read_text(encoding="utf-8"))
         request = {"style": previous.get("sheet_style", ""), **request}
-        names = request["singers"]
-        if not names or len(set(names)) != len(names) or set(names) - {t["name"] for t in tracks}:
-            raise ValueError("Select existing, distinct track names.")
-        if request["anchor"] not in anchors:
-            raise ValueError("Unknown entrance anchor.")
-        tracks = [dict(t, path=str(original.parent / t["path"]),
-                       entrance=request["anchor"] if t["name"] in names else t.get("entrance")) for t in tracks]
+        tracks = [dict(t, path=str(original.parent / t["path"])) for t in tracks]
+        if request.get("apply_sheet"):
+            if sung_words(request["source_lyrics"]) != sung_words(guidance["lyrics"]):
+                raise ValueError("The sung words changed. Supply recordings or scored notes for the new lyrics.")
+        else:
+            names = request["singers"]
+            if not names or len(set(names)) != len(names) or set(names) - {t["name"] for t in tracks}:
+                raise ValueError("Select existing, distinct track names.")
+            if request["anchor"] not in anchors:
+                raise ValueError("Unknown entrance anchor.")
+            for track in tracks:
+                if track["name"] in names:
+                    track["entrance"] = request["anchor"]
+            automation = metadata.get("automation", {})
+            for name in names:
+                # The new gate replaces the original first entrance; later solos and dynamics stay in place.
+                changes = automation.get(name, [])
+                if changes and changes[0] == [0, 0]:
+                    opening = next((i for i, (_, level) in enumerate(changes) if level > 0), None)
+                    if opening is not None:
+                        automation[name] = [[0, changes[opening][1]], *changes[opening+1:]]
+            guidance = None
 
     if not isinstance(tracks, list) or not 1 <= len(tracks) <= 32:
         raise ValueError("Supply 1 to 32 aligned recordings.")
@@ -42,6 +60,17 @@ def render_take(library, run, request):
     names = [track["name"].strip() for track in tracks]
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("Each track needs a distinct name.")
+    if guidance:
+        automation, report = compile_mix(guidance, anchors, tracks, request.get("style", ""))
+        for track in tracks:
+            authored = [c for c in report["applied"] if track["name"] in c["artists"]]
+            if track.get("entrance") and authored:
+                if not parent and (track["entrance"] not in anchors or
+                                   abs(anchors[track["entrance"]] - authored[0]["seconds"]) > .00001):
+                    raise ValueError(f'The explicit entrance for {track["name"]} conflicts with the lyrics.')
+                track["entrance"] = None
+        if request.get("apply_sheet") and not report["applied"]:
+            raise ValueError("No timed vocal cue found. Name a singer and a lyric entrance, solo or dynamic.")
 
     # Publish only after every source and the finished output are safely on disk.
     with tempfile.TemporaryDirectory(dir=library) as staging:
@@ -81,6 +110,18 @@ def render_take(library, run, request):
                     raise ValueError("Align all recordings to the same start, length and sample rate.")
                 if any(position >= frames / rate for position in anchors.values()):
                     raise ValueError("One of the lyric anchors falls outside the take.")
+                if report:
+                    for cue in report["applied"] + report["checked"]:
+                        if names[index] not in cue.get("artists", []):
+                            continue
+                        frame = round(cue["seconds"] * rate)
+                        if not 0 <= frame < frames:
+                            raise ValueError(f'The lyric cue “{cue["at"]}” falls outside the take.')
+                        audio.seek(frame)
+                        onset = audio.read(min(frames-frame, round(.18*rate)))
+                        if np.max(np.abs(onset)) < .0001:
+                            raise ValueError(f'The {names[index]} recording is silent at “{cue["at"]}”. Supply the missing notes or audio.')
+                    audio.seek(0)
                 entrance = track.get("entrance")
                 if entrance is not None and entrance not in anchors:
                     raise ValueError(f"Unknown entrance on {track['name']}.")
@@ -98,8 +139,9 @@ def render_take(library, run, request):
             for start in range(0, frames, 65536):
                 count = min(65536, frames - start)
                 block = np.zeros((count, 2), dtype=np.float64)
-                for audio, gate in sources:
+                for (audio, gate), track in zip(sources, stored):
                     samples = audio.read(count, always_2d=True)
+                    apply_levels(samples, start, rate, automation.get(track["name"], ()))
                     lo = min(count, max(0, gate - start))
                     block[lo:] += samples[lo:]
                 if not np.isfinite(block).all() or np.max(np.abs(block)) >= 1:
@@ -107,8 +149,9 @@ def render_take(library, run, request):
                 output.write(block)
         def save(name, value):
             (folder / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent})
-        save("request.json", {"rehearsal_sheet": request["sheet"], "sheet_style": request.get("style", "")})
+        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation})
+        save("request.json", {"rehearsal_sheet": request["sheet"], "sheet_style": request.get("style", ""),
+                              **({"guidance":report} if report else {})})
         save("result.json", {"title": request["title"], "quality": "mix", "audio_seconds": frames / rate})
         target.mkdir()
         try:
@@ -117,7 +160,8 @@ def render_take(library, run, request):
             target.rmdir()
             raise
     return {"path": str(target / "song1" / "audio.flac"), "frames": frames, "sample_rate": rate,
-            "anchors": anchors, "tracks": [{k: v for k, v in t.items() if k != "guide"} for t in stored]}
+            "anchors": anchors, "tracks": [{k: v for k, v in t.items() if k != "guide"} for t in stored],
+            **({"guidance":report} if report else {})}
 
 
 if __name__ == "__main__":

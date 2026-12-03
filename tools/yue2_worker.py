@@ -1049,8 +1049,8 @@ def submit_generate(req):
         request = SongRequest(style=style, lyrics=lyrics, cot=mode, seed=seed, abc=abc, abc_open=abc_open,
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
-        if req.get("rehearsal_sheet"):
-            songs[-1].sheet_metadata = {"rehearsal_sheet": req["rehearsal_sheet"], "sheet_style": req.get("sheet_style", "")}
+        songs[-1].sheet_metadata = {key: req[key] for key in ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance")
+                                   if key in req}
     emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
          songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "

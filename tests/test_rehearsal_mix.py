@@ -30,3 +30,34 @@ class RehearsalMixTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unknown entrance"):
                 render_take(root, "invalid", dict(params, anchor="missing"))
             self.assertFalse((root / "invalid").exists())
+
+    def test_authored_cast_and_soft_solo_render_from_original_stems(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tracks = []
+            for name in ("Backing", "LÉNA", "JUN"):
+                path = root / (name + ".wav")
+                sf.write(path, np.full(8000, .125), 8000, subtype="PCM_24")
+                tracks.append({"name":name, "path":str(path)})
+            def guidance(entrance):
+                cues = [{"section":"Verse", "instruction":action, "at":at, "artists":[name],
+                         "action":action, "soft":soft, "low":False} for action, at, name, soft in
+                        [("set","Go","LÉNA",False), ("join",entrance,"JUN",False), ("set","Hush","LÉNA",True)]]
+                return {"lyrics":"Go now then hush", "cues":cues}
+            anchors = {"Go":0, "now":.25, "then":.5, "Hush":.75}
+            a = render_take(root, "first", {"sheet":"First", "title":"A", "anchors":anchors,
+                                           "tracks":tracks, "guidance":guidance("now")})
+            change = {"sheet":"Second", "title":"B", "source":a["path"], "apply_sheet":True,
+                      "source_lyrics":"Go now then hush", "guidance":guidance("then")}
+            b = render_take(root, "second", change)
+            before, _ = sf.read(a["path"])
+            after, _ = sf.read(b["path"])
+            np.testing.assert_array_equal(before[:2000], after[:2000])
+            np.testing.assert_array_equal(before[2000:4000] - after[2000:4000], .125)
+            np.testing.assert_array_equal(before[4000:], after[4000:])
+            np.testing.assert_array_equal(after[6000:], .1875)
+            with self.assertRaisesRegex(ValueError, "timed anchor"):
+                render_take(root, "unknown", dict(change,guidance=guidance("missing")))
+            with self.assertRaisesRegex(ValueError, "sung words changed"):
+                render_take(root, "changed", dict(change,source_lyrics="Other words"))
+            self.assertFalse((root / "changed").exists())

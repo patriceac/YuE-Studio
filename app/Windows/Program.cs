@@ -99,7 +99,11 @@ sealed partial class Studio : Form
     void Post(object message) => web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
     void Log(string? line) { if (!string.IsNullOrWhiteSpace(line)) Post(new { @event="log", message=line }); }
     void State() => Post(new { @event="state", runtime=Installed("runtime"), sheetsage=Installed("sheetsage"),
-        writer=Installed("writer"), models, library=Library, gpu, installing, writing, connected, phones=phones.Values });
+        writer=Installed("writer"), models, library=Library, gpu, installing, writing, connected, phones=phones.Values,
+        cast=GuidanceCatalog() });
+
+    object GuidanceCatalog() => Artists.Entries.Select(a=>new {
+        id=a.Id,name=a.Name,kind=a.Kind,voiceType=a.VoiceType,description=a.Description,members=a.Members });
 
     Process Launch(string exe,IEnumerable<string> args,Action<string> stdout,Action<string>? stderr=null,Action<int>? exited=null)
     {

@@ -76,6 +76,7 @@ sealed partial class Studio
     {
         switch (tool) {
             case "studio_status": return await PageControl("status");
+            case "studio_guidance": return await PageControl("guidance",args);
             case "studio_set_sheet":
                 foreach (var key in new[]{"sheet","title","style"})
                     if (string.IsNullOrWhiteSpace(S(args,key))) throw new ArgumentException($"Supply {key}.");
@@ -106,11 +107,35 @@ sealed partial class Studio
                     ["layers"]=ReadJson(folder,"layers.json") };
             case "studio_mix":
             case "studio_move_entrance":
-                if (tool=="studio_move_entrance") SongDeletion.CompletedFolder(Library,SongDir(S(args,"source")));
+            case "studio_apply_sheet":
+                if (tool!="studio_mix") {
+                    var sourceFolder=SongDeletion.CompletedFolder(Library,SongDir(S(args,"source")));
+                    if (!File.Exists(Path.Combine(sourceFolder,"layers.json"))) throw new ArgumentException("Choose a layered take.");
+                    if (tool=="studio_apply_sheet") {
+                        var open=await PageControl("request");
+                        if (!args.ContainsKey("sheet")) args["sheet"]=S(open,"rehearsal_sheet") is {Length:>0} sheet ? sheet :
+                            open["authored_lyrics"]?.GetValue<string>() ?? S(open,"lyrics");
+                        if (!args.ContainsKey("title")) args["title"]=S(open,"title");
+                        args["apply_sheet"]=true;
+                        var prior=ReadJson(sourceFolder,"request.json");
+                        args["source_lyrics"]=(await PageControl("guidance",new JsonObject {["sheet"]=S(prior,"rehearsal_sheet")}))["lyrics"]?.DeepClone();
+                    }
+                }
                 else {
                     if (args.ContainsKey("source")) throw new ArgumentException("Use studio_move_entrance for a revision.");
                     BindArtistVoices(args);
                 }
+                var catalog=JsonSerializer.SerializeToNode(GuidanceCatalog())!.AsArray();
+                var parts=tool=="studio_mix" ? args["tracks"]?.AsArray() :
+                    ReadJson(SongDir(S(args,"source")),"layers.json")["tracks"]?.AsArray();
+                if (parts==null) throw new ArgumentException("Supply aligned rehearsal tracks.");
+                foreach (var part in parts.OfType<JsonObject>()) {
+                    var label=S(part,"name");
+                    if (label.Length>0 && !catalog.Any(a=>S(a!.AsObject(),"name").Equals(label,StringComparison.OrdinalIgnoreCase)))
+                        catalog.Add(new JsonObject {["name"]=label,["kind"]="track"});
+                }
+                var compiled=await PageControl("guidance",new JsonObject {["sheet"]=S(args,"sheet"), ["catalog"]=catalog});
+                args["guidance"]=compiled;
                 return await MixRehearsal(args);
             case "studio_artists": case "studio_save_artist": case "studio_artist_photo":
             case "studio_save_voice": case "studio_set_active_voice": case "studio_play_voice": case "studio_open_artists":
