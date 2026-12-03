@@ -61,7 +61,11 @@ def render_take(library, run, request):
                     if singer is None:
                         singer = GuideVoice()
                     copy = folder / f"track-{index + 1}.flac"
-                    singer.write(copy, track, rate, frames)
+                    if "singing_reference" in track:
+                        from rehearsal_singing import render_singing
+                        render_singing(singer,copy,track,rate,frames)
+                    else:
+                        singer.write(copy, track, rate, frames)
                 else:
                     path = Path(track["path"]).resolve(strict=True)
                     if path.suffix.lower() not in {".wav", ".flac", ".aiff", ".aif"}:

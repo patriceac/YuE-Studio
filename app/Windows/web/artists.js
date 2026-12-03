@@ -72,17 +72,18 @@ function renderArtists() {
     addField("Voice description", entry.description || "—");
     detail.append(fields);
     const voices = el("div", "artist-voices");
-    const voice = entry.voices.find(item => item.id === (voiceSelection || entry.activeVoice)) || entry.voices[0];
+    const ordered = [...entry.voices].sort((a,b) => Number(b.engine === "seed-vc-singing-v1") - Number(a.engine === "seed-vc-singing-v1"));
+    const voice = ordered.find(item => item.id === (voiceSelection || entry.activeVoice)) || ordered[0];
     if (voice) {
       if (entry.voices.length > 1) {
         const picker = el("select");
         picker.setAttribute("aria-label", "Voice version");
-        for (const item of entry.voices)
+        for (const item of ordered)
           picker.add(new Option(item.label + (item.id === entry.activeVoice ? " · Active" : ""), item.id));
         picker.value = voice.id;
         picker.onchange = () => { voiceSelection = picker.value; renderArtists(); $("artistDetail").querySelector("select")?.focus(); };
         voices.append(picker);
-      } else voices.append(el("span", "", "Guide voice · " + voice.label + (voice.id === entry.activeVoice ? " · Active" : "")));
+      } else voices.append(el("span", "", (voice.engine === "seed-vc-singing-v1" ? "Singing voice · " : "Guide voice · ") + voice.label + (voice.id === entry.activeVoice ? " · Active" : "")));
       voices.append(button("▶ Play sample", () => playVoiceSample(voice.sample), "accent"));
       if (voice.id !== entry.activeVoice)
         voices.append(button("Use this voice", () => send("artist_command", {action:"studio_set_active_voice",artist:entry.id,version:voice.id})));

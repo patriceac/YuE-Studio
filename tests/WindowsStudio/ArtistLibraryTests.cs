@@ -29,6 +29,33 @@ public sealed class ArtistLibraryTests
         Assert.Equal(File.ReadAllBytes(root.Photo), File.ReadAllBytes(System.IO.Path.Combine(reopened.Media,saved.Photo!)));
     }
 
+    [Fact]
+    public void ImportedSingingVoiceKeepsItsOwnAuditionAndReference()
+    {
+        using var root = new TestDataRoot();
+        var library = new ArtistLibrary(root.Path);
+        var artist = library.Save("", "Li Jin", "artist", "female", "", []);
+        var sample = new byte[44];
+        "fLaC"u8.CopyTo(sample);
+        File.WriteAllBytes(root.Sample,sample);
+        var reference = System.IO.Path.Combine(root.Path,"source.wav");
+        var wav = new byte[44];
+        "RIFF"u8.CopyTo(wav);
+        "WAVE"u8.CopyTo(wav.AsSpan(8));
+        File.WriteAllBytes(reference,wav);
+        var updated = library.SaveVoice(artist.Id,"A","f3","fr",root.Sample,false,reference:reference);
+        var saved = Assert.Single(updated.Voices);
+        Assert.Null(updated.ActiveVoice);
+
+        File.Delete(reference);
+        File.Delete(root.Sample);
+        var reopened = new ArtistLibrary(root.Path);
+        var profile = reopened.Voice(reopened.Find(artist.Id),saved.Id);
+        Assert.Equal("seed-vc-singing-v1",profile.Engine);
+        Assert.Equal(wav,File.ReadAllBytes(reopened.VoiceReference(profile)));
+        Assert.Equal(sample,File.ReadAllBytes(System.IO.Path.Combine(reopened.Media,profile.Sample)));
+    }
+
     sealed class TestDataRoot : IDisposable
     {
         internal string Path { get; } = Directory.CreateTempSubdirectory("yue-artist-tests-").FullName;

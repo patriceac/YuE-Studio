@@ -131,6 +131,7 @@ sealed partial class Studio
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8 };
         foreach(var arg in new[]{Tool("rehearsal_mix"),Library,run}) start.ArgumentList.Add(arg);
+        start.Environment["YUE_STUDIO_HOME"]=root;
         start.Environment["PYTHONUTF8"]="1";
         try {
             Post(new { @event="stage",path,stage="mixing",detail="Mixing recordings" });

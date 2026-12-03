@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>YuEStudio</AssemblyName>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <ApplicationIcon>web/studio.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
@@ -14,7 +14,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47"/>
     <Content Include="web/**/*;setup.ps1" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../src/yue2/**/*.py" Link="engine/src/yue2/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="../../tools/yue2_worker.py;../../tools/download_models.py;../../tools/transcribe_sheetsage.py;../../tools/studio_assist.py;../../tools/discover_phone.py;../../tools/windows_setup.py;../../tools/rehearsal_mix.py;../../tools/rehearsal_voice.py;../../tools/studio_mcp.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../../tools/yue2_worker.py;../../tools/download_models.py;../../tools/transcribe_sheetsage.py;../../tools/studio_assist.py;../../tools/discover_phone.py;../../tools/windows_setup.py;../../tools/rehearsal_mix.py;../../tools/rehearsal_voice.py;../../tools/rehearsal_singing.py;../../tools/studio_mcp.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../pyproject.toml;../../LICENSE;../../MODEL_LICENSE;../../THIRD_PARTY_NOTICES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../licenses/*" Link="engine/licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>

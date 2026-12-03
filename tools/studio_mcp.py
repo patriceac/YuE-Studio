@@ -45,10 +45,13 @@ TOOLS = {
     "studio_artist_photo": ("Copy a local JPG, PNG or WebP to the artist library. Pass an empty path to detach the photo.",
         schema({**artist, "path": string("Absolute path to the photo")}, ["artist","path"])),
     "studio_save_voice": ("Save a new guide voice version and its playable sample. Supply variant and language for a comparison sample, "
-        "or source and track to keep a guide voice used in a layered take. Select activate only when choosing this voice.",
+        "source and track to keep a voice used in a layered take, or sample and reference to import an audition for "
+        "the local singing converter. Select activate only when choosing this voice.",
         schema({**artist, "label": string("Version label"), "variant": string("Guide voice variant, e.g. f3, f1, m3, m1"),
                 "language": string("eSpeak language, e.g. fr or en-us"), "source": string("Completed take audio.flac"),
-                "track": string("Name of the voice track in the take"), "activate":{"type":"boolean"}},
+                "track": string("Name of the voice track in the take"), "activate":{"type":"boolean"},
+                "sample": string("Path to a singing audition WAV or FLAC"),
+                "reference": string("Path to the reusable reference voice WAV or FLAC")},
                ["artist","label"])),
     "studio_set_active_voice": ("Select a saved voice for future tracks by the artist.",
         schema({**artist, **version}, ["artist","version"])),
@@ -113,7 +116,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.8.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.9.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace YuEStudio;
 
 internal sealed record SavedVoice(string Id, string Label, string Variant, string Language, string Sample,
-    string Engine = "espeak-praat-v1", string? SourceTake = null, string? SourceTrack = null);
+    string Engine = "espeak-praat-v1", string? SourceTake = null, string? SourceTrack = null, string? Reference = null);
 
 internal sealed record ArtistEntry(string Id, string Name, string Kind, string VoiceType, string Description,
     string? Photo, string[] Members, SavedVoice[] Voices, string? ActiveVoice);
@@ -80,19 +80,50 @@ internal sealed class ArtistLibrary
         } catch { File.Delete(target); throw; }
     }
 
-    internal ArtistEntry SaveVoice(string key, string label, string variant, string language, string sample, bool activate, string? sourceTake = null, string? sourceTrack = null)
+    internal ArtistEntry SaveVoice(string key, string label, string variant, string language, string sample, bool activate,
+        string? sourceTake = null, string? sourceTrack = null, string? reference = null)
     {
         var artist = Find(key);
         if (artist.Kind != "artist") throw new ArgumentException("Save a voice to an individual artist.");
         if (string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(variant) || string.IsNullOrWhiteSpace(language))
             throw new ArgumentException("Enter a label, voice variant and language.");
         var id = Guid.NewGuid().ToString("N");
-        var voice = new SavedVoice(id, label.Trim(), variant, language, id + Path.GetExtension(sample),
-            SourceTake:sourceTake, SourceTrack:sourceTrack);
+        var sampleType = reference == null ? Path.GetExtension(sample) : VoiceAudioType(sample);
+        var referenceFile = reference == null ? null : id + "-reference" + VoiceAudioType(reference);
+        var voice = new SavedVoice(id, label.Trim(), variant, language, id + sampleType,
+            Engine:reference == null ? "espeak-praat-v1" : "seed-vc-singing-v1", SourceTake:sourceTake,
+            SourceTrack:sourceTrack, Reference:referenceFile);
         var target = Path.Combine(Media, voice.Sample);
-        File.Copy(sample, target);
-        try { return Put(artist with { Voices = [.. artist.Voices, voice], ActiveVoice = activate ? id : artist.ActiveVoice }); }
-        catch { File.Delete(target); throw; }
+        var referenceTarget = referenceFile == null ? null : Path.Combine(Media,referenceFile);
+        try {
+            File.Copy(sample, target);
+            if (referenceTarget != null) File.Copy(reference!,referenceTarget);
+            return Put(artist with { Voices = [.. artist.Voices, voice], ActiveVoice = activate ? id : artist.ActiveVoice });
+        } catch {
+            File.Delete(target);
+            if (referenceTarget != null) File.Delete(referenceTarget);
+            throw;
+        }
+    }
+
+    static string VoiceAudioType(string path)
+    {
+        using var source = File.OpenRead(path);
+        if (source.Length is < 44 or > 100_000_000) throw new ArgumentException("Choose a WAV or FLAC audio file.");
+        Span<byte> header = stackalloc byte[12];
+        source.ReadExactly(header);
+        if (header[..4].SequenceEqual("fLaC"u8)) return ".flac";
+        if (header[..4].SequenceEqual("RIFF"u8) && header[8..].SequenceEqual("WAVE"u8)) return ".wav";
+        throw new ArgumentException("Choose a WAV or FLAC audio file.");
+    }
+
+    internal string VoiceReference(SavedVoice voice)
+    {
+        if (string.IsNullOrEmpty(voice.Reference) || Path.GetFileName(voice.Reference) != voice.Reference)
+            throw new InvalidOperationException("The selected voice has no stored reference.");
+        var path = Path.Combine(Media,voice.Reference);
+        if (!File.Exists(path)) throw new FileNotFoundException("The selected voice reference could not be found.");
+        return path;
     }
 
     internal SavedVoice Voice(ArtistEntry artist, string? id)
