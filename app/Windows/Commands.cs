@@ -18,7 +18,7 @@ sealed partial class Studio
                 try {
                     var action=S(msg,"action");
                     await ArtistCommand(action,msg);
-                    Post(new { @event="artistSaved", dialog=S(msg,"dialog"), audition=action=="studio_generate_artist_audition" });
+                    Post(new { @event="artistSaved", dialog=S(msg,"dialog") });
                 } catch (Exception ex) { Post(new { @event="artistError", message=ex.Message }); }
                 break;
             case "artist_photo":

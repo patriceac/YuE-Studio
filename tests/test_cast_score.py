@@ -56,6 +56,15 @@ class CompositionCastTests(unittest.TestCase):
         self.assertEqual([n["start"] for n in notes], [0.,.5,1.,1.5])
         self.assertEqual(score["duration"], 2.)
 
+    def test_audition_owner_is_available_before_rendering_begins(self):
+        audition = {"artist": "lena", "label": "Option A"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(worker, "OUTPUT_DIR", Path(tmp)), \
+                patch.object(worker.SCHED, "submit"), patch.object(worker, "emit") as emit:
+            worker.submit_generate(dict(style="Solo a cappella", lyrics="Day breaks", artist_audition=audition))
+            started = emit.call_args_list[0].kwargs
+            self.assertEqual(started["event"], "started")
+            self.assertEqual(started["artist_audition"], audition)
+
 
 if __name__ == "__main__":
     unittest.main()

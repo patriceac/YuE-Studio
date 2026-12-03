@@ -222,6 +222,8 @@ sealed partial class Studio : Form
     void Scan()
     {
         var items=new List<object>();
+        var savedAuditions=Artists.Entries.SelectMany(entry=>entry.Voices).Select(v=>v.SourceTake)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var run in Directory.EnumerateDirectories(Library).OrderDescending()) {
             foreach(var dir in Directory.EnumerateDirectories(run,"song*").Order()) {
                 string path=Path.Combine(dir,"audio.flac");
@@ -229,6 +231,8 @@ sealed partial class Studio : Form
                 if (!ready && !(File.Exists(Path.Combine(dir,"semantic.npy")) && File.Exists(Path.Combine(dir,"plan_manifest.json")))) continue;
                 var result=ReadJson(dir,ready?"result.json":"tokens.json");
                 var req=ReadJson(dir,"request.json");
+                if (req["artist_audition"] is not null &&
+                    (savedAuditions.Contains(path) || File.Exists(Path.Combine(dir,RetiredAudition)))) continue;
                 items.Add(new {path,run=Path.GetFileName(run),title=S(result,"title"),stage=ready?"ready":"stalled",
                     seed=req["seed"],quality=result["quality"],seconds=result["audio_seconds"]?.GetValue<double>() ?? (result["frames"]?.GetValue<int>() ?? 0)/25.0,
                     request=req, score=File.Exists(Path.Combine(dir,"score.abc"))?File.ReadAllText(Path.Combine(dir,"score.abc")):"",

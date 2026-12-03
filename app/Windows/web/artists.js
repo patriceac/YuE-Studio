@@ -1,6 +1,9 @@
 "use strict";
 
 const artistMedia = name => "https://artists.yue.local/" + encodeURIComponent(name);
+const auditionInfo = take => take.artist_audition ?? take.request?.artist_audition;
+const songTakes = () => [...songs.values()].filter(take => !auditionInfo(take));
+const artistAuditions = artist => [...songs.values()].filter(take => auditionInfo(take)?.artist === artist);
 let artistEntries = [], artistSelection = "", voiceSelection = "", editingArtist = "", voiceSource = "";
 
 function portrait(entry) {
@@ -21,9 +24,58 @@ function selectArtist(id) {
 }
 
 function playVoiceSample(sample) {
+  playArtistAudio(artistMedia(sample));
+}
+
+function playArtistAudio(url) {
   audio.pause();
-  $("voiceSample").src = artistMedia(sample);
+  $("voiceSample").src = url;
   $("voiceSample").play().catch(error => notice(error.message));
+}
+
+function releaseArtistAudio(url) {
+  const player = $("voiceSample");
+  if (player.src !== url) return;
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+}
+
+function renderAuditions() {
+  const holder = $("artistAuditions");
+  if (!holder || !$("artists").open) return;
+  const takes = artistAuditions(artistSelection);
+  const state = JSON.stringify(takes.map(({path,stage,detail,quality,url}) => [path,stage,detail,quality,url]));
+  if (state === holder.dataset.state) return;
+  holder.dataset.state = state;
+  holder.replaceChildren(...takes.map(take => {
+    const row = el("div", "artist-voices");
+    const audition = auditionInfo(take);
+    const ready = take.stage === "ready" && take.url;
+    row.append(el("span", "", audition.label + " · " +
+      (ready ? "Audition" : take.detail || (take.stage === "ready" ? "Finishing…" : take.stage))));
+    if (ready) row.append(button("▶ Play sample", () => playArtistAudio(take.url), "accent"));
+    if (ready && take.quality === "full")
+      row.append(button("Keep this voice", () => {
+        releaseArtistAudio(take.url);
+        send("artist_take", {path:take.path});
+      }));
+    if (take.stage === "stalled" || (ready && take.quality !== "full"))
+      row.append(button("Synthesize full", () => rerender(take)));
+    if (activeStages.includes(take.stage)) {
+      row.append(button("Cancel", () => send("cancel", {path:take.path})));
+    } else if (take.request?.artist_audition) {
+      row.append(button("Delete audition", () => confirmVoiceDelete(
+        "audition", "‘"+audition.label+"’", () => {
+          releaseArtistAudio(take.url);
+          send("artist_command", {action:"studio_discard_artist_audition",dialog:"deleteVoice",
+            artist:audition.artist,path:take.path});
+        }), "artist-delete"));
+    } else if (unfinishedStages.includes(take.stage)) {
+      row.append(button("Dismiss", () => { songs.delete(take.path); renderAuditions(); }));
+    }
+    return row;
+  }));
 }
 
 function renderArtists() {
@@ -90,16 +142,26 @@ function renderArtists() {
       voices.append(button("Delete voice", () => askDeleteVoice(entry,voice), "artist-delete"));
     } else voices.append(el("span", "hint", "No saved voice yet."));
     detail.append(voices);
+    const auditionList = el("div");
+    auditionList.id = "artistAuditions";
+    detail.append(auditionList);
+    renderAuditions();
     actions.append(button("Add voice version", () => openVoiceEditor(entry)));
   }
   detail.append(actions);
 }
 
 function askDeleteVoice(artist,voice) {
-  $("deleteVoicePrompt").textContent = "Permanently delete ‘"+voice.label+"’ by "+artist.name+"?";
-  $("confirmDeleteVoice").onclick = () => {
+  confirmVoiceDelete("voice","‘"+voice.label+"’ by "+artist.name,() => {
     send("artist_command", {action:"studio_delete_voice",dialog:"deleteVoice",artist:artist.id,version:voice.id});
-  };
+  });
+}
+
+function confirmVoiceDelete(kind, label, action) {
+  $("deleteVoiceTitle").textContent = "Delete " + kind + "?";
+  $("deleteVoicePrompt").textContent = "Permanently delete " + label + "?";
+  $("confirmDeleteVoice").textContent = "Delete " + kind;
+  $("confirmDeleteVoice").onclick = action;
   show("deleteVoice");
 }
 
@@ -147,7 +209,11 @@ function openVoiceEditor(entry, source = "", tracks = [], audition = null) {
   const target = entry || options.find(item => tracks.includes(item.name)) || options[0];
   $("voiceArtist").value = target.id;
   if (tracks.includes(target.name)) $("voiceTrack").value = target.name;
-  $("voiceLabel").value = audition?.label || "Version " + (target.voices.length + 1);
+  const labels = new Set([...target.voices.map(voice => voice.label),
+    ...artistAuditions(target.id).map(take => auditionInfo(take).label)]);
+  let version = 1;
+  while (labels.has("Version " + version)) version++;
+  $("voiceLabel").value = audition?.label || "Version " + version;
   $("saveVoice").textContent = source ? "Save version" : "Generate audition";
   $("saveVoice").disabled = false;
   show("editVoice");
