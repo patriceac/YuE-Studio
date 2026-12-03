@@ -20,6 +20,7 @@ def render_take(library, run, request):
     parent = request.get("source")
     guidance = request.get("guidance")
     automation, report = {}, None
+    silences = []
     if parent:
         original = Path(parent).resolve()
         if original.name != "audio.flac" or original.parents[2] != library:
@@ -42,6 +43,7 @@ def render_take(library, run, request):
                 if track["name"] in names:
                     track["entrance"] = request["anchor"]
             automation = metadata.get("automation", {})
+            silences = metadata.get("silences", [])
             for name in names:
                 # The new gate replaces the original first entrance; later solos and dynamics stay in place.
                 changes = automation.get(name, [])
@@ -62,6 +64,7 @@ def render_take(library, run, request):
         raise ValueError("Each track needs a distinct name.")
     if guidance:
         automation, report = compile_mix(guidance, anchors, tracks, request.get("style", ""))
+        silences = [[cue["seconds"],cue["end"]] for cue in report["applied"] if cue["action"]=="silence"]
         for track in tracks:
             authored = [c for c in report["applied"] if track["name"] in c["artists"]]
             if track.get("entrance") and authored:
@@ -144,12 +147,16 @@ def render_take(library, run, request):
                     apply_levels(samples, start, rate, automation.get(track["name"], ()))
                     lo = min(count, max(0, gate - start))
                     block[lo:] += samples[lo:]
+                for begin, end in silences:
+                    left, right = max(0, round(begin*rate)-start), min(count, round(end*rate)-start)
+                    if left < right:
+                        block[left:right] = 0
                 if not np.isfinite(block).all() or np.max(np.abs(block)) >= 1:
                     raise ValueError("The sum clips or contains invalid samples. Lower the source levels.")
                 output.write(block)
         def save(name, value):
             (folder / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation})
+        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation, "silences":silences})
         save("request.json", {"rehearsal_sheet": request["sheet"], "sheet_style": request.get("style", ""),
                               **({"guidance":report} if report else {})})
         save("result.json", {"title": request["title"], "quality": "mix", "audio_seconds": frames / rate})

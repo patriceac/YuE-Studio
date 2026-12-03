@@ -61,3 +61,10 @@ class RehearsalMixTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sung words changed"):
                 render_take(root, "changed", dict(change,source_lyrics="Other words"))
             self.assertFalse((root / "changed").exists())
+            score = guidance("then")
+            score["cues"].append({"section":"Final chorus", "instruction":"One beat of silence", "at":"Hush",
+                                  "artists":[], "action":"restBefore", "soft":False, "low":False})
+            rest = render_take(root, "rest", dict(change,guidance=score,style="120 BPM, 4/4"))
+            silent, _ = sf.read(rest["path"])
+            np.testing.assert_array_equal(silent[2000:6000], 0.)
+            np.testing.assert_array_equal(silent[6000:], after[6000:])

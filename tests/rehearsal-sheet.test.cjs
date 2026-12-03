@@ -36,4 +36,27 @@ test("ordinary lyrics retain ad-libs and plain structure; inline cues have a wor
   assert.equal(parsed.lyrics,"[Verse]\nWalk me home (oh yeah)");
   assert.deepEqual(Array.from(parsed.cast),["Li Jin","JUN"]);
   assert.equal(parsed.cues.at(-1).at,"me home");
+  const aside=parseRehearsalSheet("(Li Jin, softly)\nSing (oh yeah)",cast);
+  assert.equal(aside.lyrics,"Sing (oh yeah)");
+  assert.ok(aside.cues[0].soft);
+});
+
+test("arrangement prose distinguishes both refrains, the pickup, and the quoted downbeat", () => {
+  const sections = "#### Refrain · LÉNA\nWalk me home.\nOn rentrera à pied.\n" +
+    "#### Dernier refrain · LÉNA\nWalk me home.\nOn rentrera à pied.\n";
+  const note = "JUN et SEN entrent sur « les yeux fermés ». C’est la première fois qu’on entend les quatre voix ensemble. " +
+    "Elles portent toute la phrase « Ce soir ». Sur la réponse des trois, « On rentrera à » part en levée et « pied » tombe sur le premier temps.";
+  const coda = "« Walk me home » veut dire « Raccompagne-moi ». Au premier refrain, LÉNA le demande à mi-voix. " +
+    "Au dernier, elle tient « home » pendant que les trois autres entrent.";
+  const sheet = sections + "### L’arrangement\n#### Le refrain\n" + note + "\n#### Le chemin du retour\n" + coda;
+  const result = parseRehearsalSheet(sheet.replace("#### Refrain · LÉNA","#### Refrain · LÉNA avec KAY"), [...cast,{name:"KAY",kind:"artist"}]);
+  const find = (action, at) => result.cues.find(c=>c.action===action && c.at===at);
+  assert.ok(find("ensemble","les yeux fermés"));
+  assert.ok(find("ensemble","Ce soir").wholePhrase);
+  assert.ok(find("pickup","On rentrera à"));
+  assert.ok(find("direction","pied"));
+  assert.equal(find("soft","Walk me home").occurrence.index,0);
+  const last = find("join","home");
+  assert.equal(last.occurrence.index,1);
+  assert.deepEqual(Array.from(last.artists).sort(), ["JUN","KAY","SEN"]);
 });

@@ -4,9 +4,9 @@ const songForms = [
   [/\b(?:pre[- ]?chorus|avant le refrain)|pré[- ]?refrain/i, "Pre-Chorus"],
   [/\b(?:chorus|refrain)\b/i, "Chorus"], [/\b(?:verse|couplet)\b/i, "Verse"],
   [/\b(?:bridge|pont)\b/i, "Bridge"], [/\b(?:interlude|danse|dance break)\b/i, "Interlude"],
-  [/\b(?:outro|chemin du retour)\b/i, "Outro"], [/\bintro\b/i, "Intro"]
+  [/\b(?:outro|chemin du retour|sur le chemin)\b/i, "Outro"], [/\bintro\b/i, "Intro"]
 ];
-const lyricInstruction = /^(?:whisper(?:ed|ing)?|spoken(?:[- ]word)?|softly|instrumental|solo|à mi-voix|murmur[ée]e?|parlé[- ]chanté|en harmonie)(?:\s|$)/i;
+const lyricInstruction = /^(?:whisper(?:ed|ing)?|spoken(?:[- ]word)?|softly|quietly|instrumental|solo|à mi-voix|murmur[ée]e?|parlé[- ]chanté|en harmonie)(?:\s|$)/i;
 const formOf = text => songForms.find(([pattern]) => pattern.test(text))?.[1];
 const foldCue = text => text.normalize("NFC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -62,7 +62,10 @@ function parseRehearsalSheet(text, catalog = []) {
     }
     // Brackets carry production notes. Parenthesised backing lyrics remain singable.
     line = line.replace(/\[([^\]\n]+)\]|\(([^()\n]+)\)/g, (original, bracket, paren, index) => {
-      if (paren && !lyricInstruction.test(paren)) return original;
+      if (paren && !lyricInstruction.test(paren)) {
+        const [who,how=""] = paren.split(/\s*[,·:–—]\s*/,2);
+        if (!catalog.some(a=>foldCue(a.name)===foldCue(who)) || (how && !lyricInstruction.test(how))) return original;
+      }
       const label = (bracket ?? paren).trim();
       if (!label) return original;
       if (bracket && /^\s*$/.test(line.slice(0,index)) && formOf(label)) {
@@ -85,35 +88,72 @@ function parseRehearsalSheet(text, catalog = []) {
   const cues = [], performers = new Set(), directionText = [];
   const firstWordLine = index => words.slice(index).find(line => line && !line.startsWith("["));
   function add(item, sentence, at, names, action, soft, low) {
-    cues.push({section:item.section, instruction:sentence, at:at || "",
-               artists:names, action, soft, low});
+    const cue={section:item.section, instruction:sentence, at:at || "",artists:names, action, soft, low};
+    const phrase=foldCue(cue.at);
+    if (phrase) {
+      const hits=words.flatMap((line,i)=>!line.startsWith("[") && (" "+foldCue(line)+" ").includes(" "+phrase+" ") ? [i] : []);
+      if (hits.length>1) {
+        const formSections=sectionStarts.filter(s=>s.form===formOf(item.section));
+        const last=/dernier|final|last/i.test(item.section);
+        const scope=item.arrangement ? (last?formSections.at(-1):formSections[0]) :
+          sectionStarts.filter(s=>s.offset<=item.offset).at(-1);
+        if (scope) {
+          const end=sectionStarts.find(s=>s.offset>scope.offset)?.offset??words.length;
+          const matches=hits.filter(i=>i>=scope.offset && i<end);
+          if (matches.length===1) cue.occurrence={index:hits.indexOf(matches[0]),count:hits.length};
+        }
+      }
+    }
+    cues.push(cue);
+    return cue;
   }
   for (const item of items) {
     const next = item.inlineAt || (!item.arrangement && firstWordLine(item.offset)) || "";
     const scope = [item.section, next && "“" + next + "”"].filter(Boolean).join(" / ");
     directionText.push((scope ? scope + " — " : "") + item.text);
     const sentences = item.text.match(/(?:«[^»]*»|“[^”]*”|"[^"]*"|[^.!?])+[.!?]*/g) || [item.text];
+    let lyricReference="", lastSinger=[], lastEntrance="", ensemble=false;
     for (const sentence of sentences.map(s=>s.trim()).filter(Boolean)) {
       const unquoted = sentence.replace(/«[^»]*»|“[^”]*”|"[^"]*"/g," ");
+      const target = /\b(?:au premier refrain|first chorus)\b/i.test(unquoted) ? {...item,section:"Premier refrain"} :
+        /\b(?:au dernier\b|final chorus|last chorus)/i.test(unquoted) ? {...item,section:"Dernier refrain"} : item;
       const references = namedArtists(unquoted, catalog);
       const names = [...new Set(references.flatMap(a=>a.kind==="group"
         ? (a.members||[]).map(id=>catalog.find(m=>m.id===id)?.name).filter(Boolean) : [a.name]))];
       for (const name of names) performers.add(name);
-      const quote = /[«“"]\s*(.+?)\s*[»”"]/.exec(sentence)?.[1];
-      const soft = /à mi-voix|doucement|softly|quietly/i.test(unquoted);
+      const quotes = [...sentence.matchAll(/[«“"]\s*(.+?)\s*[»”"]/g)].map(m=>m[1]);
+      const quote = quotes[0];
+      const soft = /à mi-voix|doucement|softly|quietly|murmure|whisper/i.test(unquoted);
       const low = /dans le grave|low harmony|low register/i.test(unquoted);
       const joins = /\b(?:entrent?|rejoi(?:nt|gnent)|joins?|enters?|come in)\b/i.test(unquoted);
       const sings = /chant(?:e|ent)\b|commenc|seul|solo|starts?|sings?|répond|answers?|en lead/i.test(unquoted);
       const artistLabel = (item.type==="heading" || item.type==="inline") && names.length;
-      let at = quote && (joins || sings) ? quote : next;
+      let at = quote && (joins || sings || soft) ? quote : next;
+      if (!at && /\b(?:le|la)\s+demande\b/i.test(unquoted)) at=lyricReference;
+      const sungQuote=quotes.find(q=>words.some(w=>!w.startsWith("[") && foldCue(w).includes(foldCue(q))));
+      if (sungQuote) lyricReference=sungQuote;
+      if (names.length===1) lastSinger=names;
       if (!at && item.arrangement && /commence|starts?|opens?|dès la première mesure/i.test(unquoted)) {
         const starts = sectionStarts.filter(s=>s.form===formOf(item.section));
         if (starts.length === 1 || /premier|first/i.test(item.section)) at=firstWordLine(starts[0]?.offset??words.length);
       }
       // "LÉNA, puis les trois" casts successive sung lines. Membership is resolved from the song's cast below.
       const sequence = /\b(?:puis|then)\b/i.exec(unquoted);
-      if (!names.length && /(?:les quatre|all four).*(?:chant|sing)/i.test(unquoted) && quote) {
-        add(item,sentence,quote,[],"ensemble",false,false);
+      const rest = /(?:un|1) temps de silence complet|one beat of (?:complete )?silence/i.test(unquoted);
+      if (rest && /dernier refrain|final chorus|last chorus/i.test(unquoted)) {
+        const start = sectionStarts.filter(s=>s.form==="Chorus").at(-1);
+        if (start) add({...item,section:start.label},sentence,firstWordLine(start.offset),[],"restBefore",false,false);
+        else add(item,sentence,"",[],"direction",false,false);
+      } else if (quotes.length>=2 && /levée|pickup/i.test(unquoted) && /premier temps|downbeat/i.test(unquoted)) {
+        add(target,sentence,quotes[0],[],"pickup",false,false);
+        add(target,sentence,quotes.at(-1),[],"direction",false,false);
+      } else if (!names.length && /(?:les quatre|all four).*(?:chant|sing|ensemble|together)/i.test(unquoted) && (quote || lastEntrance)) {
+        add(target,sentence,quote||lastEntrance,[],"ensemble",false,false);
+        ensemble=true;
+      } else if (ensemble && quote && /toute la phrase|whole (?:line|phrase)/i.test(unquoted)) {
+        add(target,sentence,quote,[],"ensemble",false,false).wholePhrase=true;
+      } else if (joins && quote && /les trois autres|the other three/i.test(unquoted) && lastSinger.length) {
+        add(target,sentence,quote,lastSinger,"joinOthers",false,false);
       } else if (sequence && artistLabel) {
         const lead = namedArtists(unquoted.slice(0,sequence.index),catalog).map(a=>a.name);
         const after = unquoted.slice(sequence.index+sequence[0].length);
@@ -122,7 +162,8 @@ function parseRehearsalSheet(text, catalog = []) {
         add(item,sentence,lines[0],lead,"set",false,false);
         add(item,sentence,lines[1],rest.length?rest:lead,rest.length?"set":"others",false,false);
       } else if (names.length && (artistLabel || joins || sings || soft)) {
-        add(item,sentence,at,names,joins?"join":"set",soft,low);
+        add(target,sentence,at,names,joins?"join":(soft&&!sings&&!artistLabel?"soft":"set"),soft,low);
+        if (joins) lastEntrance=at;
       } else if (soft && !item.arrangement && next) {
         add(item,sentence,next,[],"soft",true,false);
       } else {
@@ -131,10 +172,10 @@ function parseRehearsalSheet(text, catalog = []) {
     }
   }
   const cast = [...performers];
-  for (const cue of cues.filter(c=>c.action==="others")) {
+  for (const cue of cues.filter(c=>c.action==="others" || c.action==="joinOthers")) {
     const others = cast.filter(n=>!cue.artists.includes(n));
     if (others.length===3 && /les trois|the (?:other )?three/i.test(cue.instruction)) {
-      cue.artists=others; cue.action="set";
+      cue.artists=others; cue.action=cue.action==="others"?"set":"join";
     } else cue.action="direction";
   }
   const profiles = catalog.filter(a=>cast.includes(a.name)).map(a=>

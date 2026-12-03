@@ -11,7 +11,7 @@ def sung_words(lyrics):
     return key(" ".join(line for line in lyrics.splitlines() if not line.strip().startswith("[")))
 
 
-def note_times(phrase, notes):
+def note_spans(phrase, notes):
     """Match complete syllables, including words split over several pitched notes."""
     for index, note in enumerate(notes):
         found = ""
@@ -22,7 +22,7 @@ def note_times(phrase, notes):
                 token = re.sub(r"^[cdjlmnstqu]+['’]", "", token, flags=re.I)
             found += key(token)
             if found == phrase:
-                yield note["start"]
+                yield note["start"], part["start"] + part["duration"]
                 break
             if not phrase.startswith(found):
                 break
@@ -31,13 +31,21 @@ def note_times(phrase, notes):
 def cue_time(cue, anchors, parts):
     phrase = key(cue["at"])
     if phrase:
-        for label in (cue["section"] + " / " + cue["at"], cue["at"]):
+        labels = [cue["section"] + " / " + cue["at"]]
+        occurrence = cue.get("occurrence")
+        if not occurrence:
+            labels.append(cue["at"])
+        for label in labels:
             matches = {time for name, time in anchors.items() if key(label) == key(name)}
             if len(matches) == 1:
                 return matches.pop()
-        times = {round(time, 6) for notes in parts for time in note_times(phrase, notes)}
+        times = sorted({round(start, 6) for notes in parts for start, _ in note_spans(phrase, notes)})
+        if occurrence:
+            if len(times) == occurrence["count"]:
+                return times[occurrence["index"]]
+            raise ValueError(f'Give this repeated lyric a scoped anchor: {labels[0]}.')
         if len(times) == 1:
-            return times.pop()
+            return times[0]
     raise ValueError(f'Give this cue a timed anchor: {cue["section"]} / {cue["at"] or cue["instruction"]}.')
 
 
@@ -60,7 +68,7 @@ def compile_mix(guidance, anchors, tracks, style):
     vocals = {name for names in singers.values() for name in names}
     known = {key(name) for name in guidance.get("libraryArtists", [])}
     vocals.update(t["name"] for t in tracks if t.get("artist_voice") or t.get("notes") or t.get("guide") or key(t["name"]) in known)
-    if controls and not vocals:
+    if any(c["action"] in ("set","join","soft") for c in controls) and not vocals:
         raise ValueError("Supply the vocal tracks named in the lyrics.")
     applied, checked, score_directions, scheduled = [], [], [], []
     tempo = re.search(r"(\d+(?:\.\d+)?)\s*bpm\b", style + " " + guidance.get("directions", ""), re.I)
@@ -83,13 +91,15 @@ def compile_mix(guidance, anchors, tracks, style):
                         checked.append({"check":"downbeat", "at":cue["at"], "seconds":time})
                         continue
             # Section labels alone need no musical action.
-            if instruction != cue["section"]:
+            if instruction != cue["section"] or not re.fullmatch(
+                    r"(?:(?:le|la|the|premier|dernier|first|last)\s+)*(?:refrain|chorus|verse|couplet|pont|bridge|intro|interlude|outro)(?: \d+)?",
+                    instruction, re.I):
                 score_directions.append(instruction)
             continue
         try:
             time = cue_time(cue, anchors, parts.values())
         except ValueError:
-            if cue["action"] != "ensemble":
+            if cue["action"] not in ("ensemble", "pickup"):
                 raise
             score_directions.append(instruction)
             continue
@@ -107,11 +117,27 @@ def compile_mix(guidance, anchors, tracks, style):
         mentioned.update(selected)
     for time, cue, selected in scheduled:
         action = cue["action"]
+        if action == "restBefore":
+            if not beat or time < beat:
+                raise ValueError(f'Supply the tempo and leave one beat before “{cue["at"]}”.')
+            applied.append({"action":"silence", "at":cue["at"], "seconds":time-beat, "end":time, "artists":[]})
+            continue
         if action == "ensemble":
             active = sorted(name for name, gain in levels.items() if gain)
             if len(active) != 4:
                 raise ValueError(f'The sheet calls for four voices on “{cue["at"]}”; the cast has {len(active)}.')
-            checked.append({"check":"four voices", "at":cue["at"], "seconds":time, "artists":active})
+            evidence = {"check":"four voices", "at":cue["at"], "seconds":time, "artists":active}
+            if cue.get("wholePhrase"):
+                ends = [next((end for start, end in note_spans(key(cue["at"]), parts[name]) if abs(start-time)<.02), None)
+                        for name in active]
+                if all(end is not None for end in ends):
+                    if any(time < at < max(ends) and later["action"]=="set" and not set(active)<=singers_at
+                           for at, later, singers_at in scheduled):
+                        raise ValueError(f'A later solo interrupts the four voices on “{cue["at"]}”.')
+                    evidence["through_seconds"] = min(ends)
+                else:
+                    score_directions.append(cue["instruction"])
+            checked.append(evidence)
             continue
         if cue["low"]:
             def onsets(names):
@@ -136,15 +162,16 @@ def compile_mix(guidance, anchors, tracks, style):
             previous = automation[name][-1][1] if automation[name] else 1.
             if previous != level:
                 automation[name].append([time, level])
-        applied.append({"at":cue["at"], "seconds":time, "action":action, "artists":sorted(selected),
-                        "soft":cue["soft"]})
+        if action != "pickup":
+            applied.append({"at":cue["at"], "seconds":time, "action":action, "artists":sorted(selected),
+                            "soft":cue["soft"]})
         if re.search(r"levée|pickup", cue["instruction"], re.I) and meter and beat:
             later = [c["seconds"] for c in checked if c["check"]=="downbeat" and 0 < c["seconds"]-time < int(meter[1])*beat]
             if later:
                 checked.append({"check":"pickup", "at":cue["at"], "beats_before_downbeat":round((min(later)-time)/beat,4)})
             else:
                 score_directions.append(cue["instruction"])
-        elif re.search(r"levée|pickup|whisper|murmur|parlé|spoken", cue["instruction"], re.I):
+        elif re.search(r"levée|pickup|whisper|murmur|parlé|spoken|elle tient", cue["instruction"], re.I):
             score_directions.append(cue["instruction"])
     return automation, {"applied":applied, "checked":checked, "score_directions":list(dict.fromkeys(score_directions))}
 
