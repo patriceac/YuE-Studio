@@ -48,34 +48,39 @@ function renderAuditions() {
   const state = JSON.stringify(takes.map(({path,stage,detail,quality,url}) => [path,stage,detail,quality,url]));
   if (state === holder.dataset.state) return;
   holder.dataset.state = state;
-  holder.replaceChildren(...takes.map(take => {
-    const row = el("div", "artist-voices");
+  const rows = takes.map(take => {
+    const row = el("div", "artist-voices artist-audition");
+    const actions = el("div", "artist-audition-actions");
     const audition = auditionInfo(take);
     const ready = take.stage === "ready" && take.url;
-    row.append(el("span", "", audition.label + " · " +
-      (ready ? "Audition" : take.detail || (take.stage === "ready" ? "Finishing…" : take.stage))));
-    if (ready) row.append(button("▶ Play sample", () => playArtistAudio(take.url), "accent"));
+    const status = take.detail || (take.stage === "ready" ? "Finishing…" : take.stage);
+    const caption = el("span", "artist-audition-label", ready ? audition.label : `${audition.label} · ${status}`);
+    caption.title = caption.textContent;
+    row.append(caption, actions);
+    if (ready) actions.append(button("▶ Play", () => playArtistAudio(take.url), "accent"));
     if (ready && take.quality === "full")
-      row.append(button("Keep this voice", () => {
+      actions.append(button("Keep", () => {
         releaseArtistAudio(take.url);
         send("artist_take", {path:take.path});
       }));
     if (take.stage === "stalled" || (ready && take.quality !== "full"))
-      row.append(button("Synthesize full", () => rerender(take)));
+      actions.append(button("Synthesize full", () => rerender(take)));
     if (activeStages.includes(take.stage)) {
-      row.append(button("Cancel", () => send("cancel", {path:take.path})));
+      actions.append(button("Cancel", () => send("cancel", {path:take.path})));
     } else if (take.request?.artist_audition) {
-      row.append(button("Delete audition", () => confirmVoiceDelete(
+      actions.append(button("Delete", () => confirmVoiceDelete(
         "audition", "‘"+audition.label+"’", () => {
           releaseArtistAudio(take.url);
           send("artist_command", {action:"studio_discard_artist_audition",dialog:"deleteVoice",
             artist:audition.artist,path:take.path});
         }), "artist-delete"));
     } else if (unfinishedStages.includes(take.stage)) {
-      row.append(button("Dismiss", () => { songs.delete(take.path); renderAuditions(); }));
+      actions.append(button("Dismiss", () => { songs.delete(take.path); renderAuditions(); }));
     }
     return row;
-  }));
+  });
+  if (rows.length) rows.unshift(el("h4", "artist-auditions-title", "Auditions"));
+  holder.replaceChildren(...rows);
 }
 
 function renderArtists() {

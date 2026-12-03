@@ -79,6 +79,24 @@
 .artist-voices > :first-child { margin-right: auto }
 .artist-voices select { min-width: 0; max-width: 100% }
 .artist-voices .hint { margin: 3px 0 }
+#artistAuditions { container-type: inline-size }
+.artist-auditions-title { margin: 0 0 14px; padding: 0 8px; font-size: 1.2rem; font-weight: 400 }
+.artist-audition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 12px;
+  padding: 7px 12px;
+  margin-bottom: 7px;
+}
+.artist-audition > .artist-audition-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 0 }
+.artist-audition-actions { display: flex; justify-content: flex-end; gap: 10px }
+.artist-audition-actions button { min-width: 64px; padding: 5px 12px; white-space: nowrap }
+.artist-audition-actions .accent { min-width: 76px }
+.artist-audition-actions .artist-delete { min-width: 70px }
+@container (max-width: 380px) {
+  .artist-audition { grid-template-columns: minmax(0, 1fr) }
+  .artist-audition-actions { justify-content: flex-start }
+}
 .artist-actions { margin-top: auto; padding: 14px 0; display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #414246; flex-wrap: wrap }
 .artist-member-list { margin-bottom: 16px }
 .artist-member-list h4 { margin: 0 0 5px }
