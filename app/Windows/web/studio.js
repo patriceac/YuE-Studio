@@ -93,7 +93,7 @@ function submitRequest(r){if(!r.title || r.title===autoTitle){const first=r.lyri
 listen("form","submit",e=>{e.preventDefault();if(!state.runtime){show("settings");return}if(!state.connected){notice("Connecting to the worker");send("restart");return}const r=formRequest();if(!r.lyrics.split("\n").some(line=>line.trim()&&!/^\[.*\]$/.test(line.trim()))&&!r.instrumental){notice("Enter lyrics or choose Instrumental");return}
  const problem=voiceProblem(r);if(problem){notice(problem);return}
  if(state.writer && (!r.title||r.title===autoTitle) && ![...songs.values()].some(s=>activeStages.includes(s.stage))&&!pendingWriter){pendingWriter=r;send("assist",{action:"title",style:r.style,lyrics:r.instrumental?"":r.lyrics});return}submitRequest(r)});
-click("stopAll",()=>send("stop",{songs_only:true}));
+click("stopAll",()=>send("stop"));
 function requireComponent(component){if(state[component])return true;show("settings");$("setupStatus").textContent=component==="writer"?"Install the optional local BF16 writing model to write lyrics.":"Install transcription to use SheetSage2.";return false}
 click("writeBtn",()=>{if(requireComponent("writer"))show("writer")});
 click("doWrite",()=>{close("writer");send("assist",{action:"lyrics",theme:$("theme").value,title:$("title").value===autoTitle?"":$("title").value,style:$("style").value})});
@@ -114,9 +114,9 @@ click("startTrans",()=>{if(!source)return;transcriptionRunning=true;$("startTran
 click("applyTrans",()=>{if(!$("transScore").value.trim())return;$("abc").value=$("transScore").value;$("abcOpen").checked=$("continueHum").checked;$("cot").value="melody";$("scorebox").hidden=false;persist();close("transcription")});
 $("transcription").addEventListener("close",()=>{if(transcriptionRunning)send("transcribe_cancel",{id:source.id})});click("closeTrans",()=>close("transcription"));
 function merge(path,update){const s={...(songs.get(path)||{}),...update,path};songs.set(path,s);return s}
-let auditionOnly=false;
-function playSong(s,once=false){if(!s?.url)return;auditionOnly=once;if(selection!==s.path){selection=s.path;audio.src=s.url;$("trackTitle").textContent=s.title||"Song";draw()}audio.play().catch(e=>notice(e.message))}
-function ready(){return songTakes().filter(s=>s.stage==="ready"&&s.url)}
+let playOnce=false;
+function playSong(s,once=false){if(!s?.url)return;playOnce=once;if(selection!==s.path){selection=s.path;audio.src=s.url;$("trackTitle").textContent=s.title||"Song";draw()}audio.play().catch(e=>notice(e.message))}
+function ready(){return [...songs.values()].filter(s=>s.stage==="ready"&&s.url)}
 function step(d){const list=ready();if(!list.length)return;const i=list.findIndex(s=>s.path===selection);const n=$("shuffle").classList.contains("on")&&list.length>1?(Math.max(0,i)+1+Math.floor(Math.random()*(list.length-1)))%list.length:(i+d+list.length)%list.length;playSong(list[n])}
 click("play",()=>{if(!selection){playSong(ready()[0]);return}if(audio.paused)audio.play().catch(e=>notice(e.message));else audio.pause()});
 click("next",()=>step(1));click("prev",()=>{if(audio.currentTime>3)audio.currentTime=0;else step(-1)});
@@ -125,7 +125,7 @@ click("mute",()=>{audio.muted=!audio.muted;$("mute").classList.toggle("on",audio
 audio.volume=Number($("volume").value);listen("volume","input",()=>audio.volume=Number($("volume").value));
 listen("seek","input",()=>{if(Number.isFinite(audio.duration))audio.currentTime=audio.duration*Number($("seek").value)/1000});
 audio.ontimeupdate=()=>{$("elapsed").textContent=clock(audio.currentTime);$("duration").textContent=clock(audio.duration);$("seek").value=Number.isFinite(audio.duration)?audio.currentTime/audio.duration*1000:0};
-audio.onplay=()=>$("play").textContent="\uE769";audio.onpause=()=>$("play").textContent="\uE768";audio.onended=()=>{if(!auditionOnly)step(1);auditionOnly=false};
+audio.onplay=()=>$("play").textContent="\uE769";audio.onpause=()=>$("play").textContent="\uE768";audio.onended=()=>{if(!playOnce)step(1);playOnce=false};
 function releasePlayback(path){
  if(selection!==path)return;
  audio.pause();audio.removeAttribute("src");audio.load();selection="";
@@ -184,11 +184,10 @@ function active(s){const a=el("article","active"),top=el("div","activeTop");top.
  ["Planning","Tokens","Synthesis","Render"].forEach((label,i)=>bar.append(el("div","stage "+(i<step?"past":i===step?"current":""),label)));
  const p=el("progress");p.max=1;if(s.fraction!=null)p.value=s.fraction;a.append(bar,el("small","",s.detail||s.stage),p);return a}
 function draw(){
- const all=songTakes(),ongoing=all.filter(s=>["planning","tokens","synth","decode"].includes(s.stage)),queued=all.filter(s=>s.stage==="queued"||s.stage==="mixing"),done=ready(),other=all.filter(s=>unfinishedStages.includes(s.stage));
+ const all=[...songs.values()],ongoing=all.filter(s=>["planning","tokens","synth","decode"].includes(s.stage)),queued=all.filter(s=>s.stage==="queued"||s.stage==="mixing"),done=ready(),other=all.filter(s=>unfinishedStages.includes(s.stage));
  $("activity").replaceChildren(...ongoing.map(active));$("queued").replaceChildren(...queued.map(row));$("completed").replaceChildren(...done.map(row));$("unfinished").replaceChildren(...other.map(row));
  $("otherGroup").hidden=!other.length;$("stopAll").hidden=!ongoing.length&&!queued.some(s=>s.quality!=="mix");
  $("queuedCount").textContent="("+queued.length+")";$("doneCount").textContent="("+done.length+")";if(!done.length)$("completed").append(el("p","hint","Finished songs appear here."));
- renderAuditions();
 }
 function receive(m){
  switch(m.event){
@@ -197,11 +196,11 @@ function receive(m){
  case "artistSaved":if(m.dialog)close(m.dialog);break;
  case "state":updateState(m);break;
  case "library":{const seen=new Set(m.items.map(s=>s.path));for(const [p,s] of songs)if(["ready","stalled"].includes(s.stage)&&!seen.has(p))songs.delete(p);for(const s of m.items)if(!activeStages.includes(songs.get(s.path)?.stage))merge(s.path,s);draw();break}
- case "started":for(const s of m.songs)merge(s.path,{...s,title:m.title||songs.get(s.path)?.title,run:m.job,stage:"queued",artist_audition:m.artist_audition});draw();break;
+ case "started":for(const s of m.songs)merge(s.path,{...s,title:m.title||songs.get(s.path)?.title,run:m.job,stage:"queued"});draw();break;
  case "stage":merge(m.path,{stage:m.stage,detail:m.detail,fraction:null});draw();if(m.stage==="ready")send("refresh");break;
  case "progress":merge(m.path,{fraction:m.fraction,detail:m.detail});draw();break;
  case "song":merge(m.path,m);break;
- case "songRemoved":releaseArtistAudio(songs.get(m.path)?.url);songs.delete(m.path);releasePlayback(m.path);if(visibleMenu===m.path)visibleMenu="";draw();send("refresh");break;
+ case "songRemoved":songs.delete(m.path);releasePlayback(m.path);if(visibleMenu===m.path)visibleMenu="";draw();send("refresh");break;
  case "failed":if(m.path)merge(m.path,{stage:"failed",detail:m.message});draw();log(m.message);break;
  case "disconnected":for(const s of songs.values())if(activeStages.includes(s.stage)){s.stage="failed";s.detail="Worker stopped"}draw();lastPhone="";break;
  case "error":if(pendingWriter){const r=pendingWriter;pendingWriter=null;submitRequest(r)}notice(m.message);log(m.message);break;
@@ -223,8 +222,7 @@ function controlStudio(action, args) {
   return {connected:!!state.connected,title:$("title").value,style:$("style").value,
   input:"lyrics",sheet:legacySheet,lyrics:$("lyrics").value,abc:$("abc").value,selection,playing:!audio.paused,
   assignVoices:$("assignVoices").checked,
-  takes:songTakes().map(describe),
-  auditions:[...songs.values()].filter(auditionInfo).map(s=>({...describe(s),...auditionInfo(s)}))};
+  takes:[...songs.values()].map(describe)};
  }
  if(action==="set_song"||action==="set_sheet"){
   const sameSong=action==="set_song"&&args.title===$("title").value;
@@ -278,7 +276,6 @@ function controlStudio(action, args) {
  if(action==="play"){
   const song=songs.get(args.path);
   if(!song?.url||song.stage!=="ready")return {error:"Choose a completed take."};
-  if(auditionInfo(song)){playArtistAudio(song.url);return {path:song.path}}
   if(selection===song.path)audio.currentTime=0;
   audio.loop=false;$("repeat").classList.remove("on");playSong(song,true);return {path:song.path};
  }

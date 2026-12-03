@@ -6,7 +6,6 @@ namespace YuEStudio;
 sealed partial class Studio
 {
     static readonly JsonSerializerOptions ArtistJson = new(JsonSerializerDefaults.Web);
-    const string RetiredAudition = "audition-retired";
     ArtistLibrary? artistLibrary;
     ArtistLibrary Artists => artistLibrary ??= new ArtistLibrary(root);
 
@@ -28,12 +27,6 @@ sealed partial class Studio
                 await PageControl("release_voice",new JsonObject { ["sample"]=voiceToDelete.Sample });
                 if (voiceToDelete.Reference is not null) RequireIdle();
                 try {
-                    if (voiceToDelete.SourceTake is string source && File.Exists(source) &&
-                        source.StartsWith(Library+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) {
-                        var folder=SongDeletion.LibraryFolder(Library,SongDir(source));
-                        if (ReadJson(folder,"request.json")["artist_audition"] is JsonObject)
-                            File.WriteAllText(Path.Combine(folder,RetiredAudition),"");
-                    }
                     return ArtistChanged(Artists.DeleteVoice(owner.Id,version));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -41,24 +34,6 @@ sealed partial class Studio
                     throw;
                 }
             }
-            case "studio_discard_artist_audition": {
-                var path=Path.GetFullPath(S(args,"path"));
-                var folder=SongDeletion.LibraryFolder(Library,SongDir(path));
-                if (pendingSubmits > 0 || working.Contains(path))
-                    throw new InvalidOperationException("Wait for the queue update or cancel this audition before deleting it.");
-                if (ReadJson(folder,"request.json")["artist_audition"] is not JsonObject audition ||
-                    S(audition,"artist")!=S(args,"artist"))
-                    throw new ArgumentException("Choose an audition from this artist.");
-                if (Artists.Entries.SelectMany(entry=>entry.Voices).Any(v=>
-                    string.Equals(v.SourceTake,path,StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidOperationException("Delete the saved voice from its version list.");
-                Directory.Delete(folder,recursive:true);
-                SongDeletion.RemoveEmptyRun(folder);
-                Post(new { @event="songRemoved", path });
-                return new JsonObject { ["path"]=path };
-            }
-            case "studio_generate_artist_audition":
-                return await SubmitControl(ArtistAudition.Request(Artists.Find(S(args,"artist")),S(args,"label").Trim(),S(args,"direction")));
             case "studio_save_voice": return SaveArtistVoice(args);
             case "studio_open_artists":
                 var selected=S(args,"artist");
@@ -101,19 +76,6 @@ sealed partial class Studio
         }
         if (S(args,"source").Length>0) {
             var source=S(args,"source");
-            var songFolder=SongDeletion.CompletedFolder(Library,SongDir(source));
-            if (ReadJson(songFolder,"request.json")["artist_audition"] is JsonObject audition) {
-                if (S(audition,"artist")!=artist.Id) throw new ArgumentException("Save this audition to the artist it was rendered for.");
-                ArtistAudition.RequireFull(ReadJson(songFolder,"result.json"));
-                if (File.Exists(Path.Combine(songFolder,RetiredAudition)) ||
-                    artist.Voices.Any(v=>string.Equals(v.SourceTake,source,StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidOperationException("This audition is no longer available to keep.");
-                // A dry solo audition can serve as both the listening sample and conditioning reference.
-                var saved=Artists.SaveVoice(artist.Id,label,artist.VoiceType=="male" ? "m3" : "f3","fr",
-                    source,activate,sourceTake:source,reference:source);
-                Scan();
-                return ArtistChanged(saved);
-            }
             var tracks=TakeTracks(source,out var folder);
             var track=tracks.FirstOrDefault(n=>S(n!.AsObject(),"name")==S(args,"track"))?.AsObject()
                 ?? throw new ArgumentException("Choose a vocal track.");
@@ -131,7 +93,7 @@ sealed partial class Studio
                 S(args,"source"),S(args,"track"),reference));
         }
 
-        throw new ArgumentException("Generate a High quality audition or import an existing recording with its reference.");
+        throw new ArgumentException("Choose a vocal track or import a recording with its reference.");
     }
 
     void BindArtistVoices(JsonObject args)

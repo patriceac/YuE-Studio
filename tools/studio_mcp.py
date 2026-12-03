@@ -50,16 +50,12 @@ TOOLS = {
                ["name","kind"])),
     "studio_artist_photo": ("Copy a local JPG, PNG or WebP to the artist library. Pass an empty path to detach the photo.",
         schema({**artist, "path": string("Absolute path to the photo")}, ["artist","path"])),
-    "studio_generate_artist_audition": ("Render a High quality solo audition on the artist's card using a shared French lyric and melody. "
-        "Track it in studio_status auditions and use studio_save_voice with the completed source to keep the version.",
-        schema({**artist, "label": string("Version label"), "direction": string("Optional vocal performance direction")},
-               ["artist","label"])),
-    "studio_save_voice": ("Keep a completed artist audition, a voice used in a layered take (source and track), or "
-        "an imported singing sample with its reference (sample and reference). Set activate to select the version.",
+    "studio_save_voice": ("Keep a voice used in a layered take (source and track) or import a singing sample with "
+        "its reference (sample and reference). Set activate to select the version.",
         schema({**artist, "label": string("Version label"), "variant": string("Guide voice variant, e.g. f3, f1, m3, m1"),
                 "language": string("eSpeak language, e.g. fr or en-us"), "source": string("Completed take audio.flac"),
                 "track": string("Name of the voice track in the take"), "activate":{"type":"boolean"},
-                "sample": string("Path to a singing audition WAV or FLAC"),
+                "sample": string("Path to a singing sample WAV or FLAC"),
                 "reference": string("Path to the reusable reference voice WAV or FLAC")},
                ["artist","label"])),
     "studio_set_active_voice": ("Select a saved voice for future tracks by the artist.",
@@ -67,9 +63,7 @@ TOOLS = {
     "studio_open_artists": ("Open the artist library in Studio, optionally on a specific artist.", schema(artist)),
     "studio_delete_voice": ("Permanently delete a saved voice and its audio files. Clear the artist's active voice if selected.",
         schema({**artist, **version}, ["artist","version"])),
-    "studio_discard_artist_audition": ("Permanently delete an audition take from its artist's card.",
-        schema({**artist, "path": string("Audition audio.flac path")}, ["artist","path"])),
-    "studio_play_voice": ("Play the saved audition sample in Studio. Omit version to play the active voice.",
+    "studio_play_voice": ("Play the saved voice sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
     "studio_set_song": ("Open a song in the Lyrics editor. Enter lyrics as they should be sung.",
@@ -149,7 +143,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.12.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.12.1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

@@ -433,10 +433,9 @@ class Scheduler:
         else:
             log(f"Cancelling {song.label} ({song.state})")   # running: its thread drops it at the next check
 
-    def stop(self, songs_only=False):
+    def stop(self):
         with self.cv:
-            songs = sorted((s for s in self.songs if not songs_only or
-                            not getattr(s, "sheet_metadata", {}).get("artist_audition")), key=lambda s: s.priority)
+            songs = sorted(self.songs, key=lambda s: s.priority)
         log(f"Stop requested: cancelling {len(songs)} song(s)")
         for s in songs:
             self.cancel(s, "stopped")
@@ -1027,7 +1026,7 @@ def slug(title, limit=40):
     return text[:limit].rstrip("-")
 
 
-REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "artist_audition", "voice_assignments")
+REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "voice_assignments")
 
 
 def cast_backing_request(song, abc):
@@ -1042,9 +1041,7 @@ def cast_backing_request(song, abc):
                                abc=silence_vocals(score), abc_open=False, cot="full", cfg_scale=None)
 
 
-def render_quality(req, metadata, default):
-    if metadata.get("artist_audition"):
-        return "full", 32
+def render_quality(req, default):
     quality = "draft" if req.get("quality", default) == "draft" else "full"
     if quality == "draft":
         return quality, max(1, min(int(req.get("draft_steps", 8)), 32))
@@ -1062,7 +1059,7 @@ def submit_generate(req):
         style, lyrics = instrumental_tags(style), structure_only(lyrics)
         if mode == "off":
             mode = "full"                      # the vocal voice can only be silenced in a planned score
-    quality, steps = render_quality(req, req, default="draft")
+    quality, steps = render_quality(req, default="draft")
     allow_ane = req.get("engines", "gpu+ane" if quality == "full" else "gpu") != "gpu"
     base = int(time.time()) % 10_000_000 if req.get("random_seed") else int(req.get("seed", 831001))
     seeds = [base + i for i in range(n)]
@@ -1098,7 +1095,6 @@ def submit_generate(req):
                 song.backing_request = cast_backing_request(song, abc)
                 song.needs_plan = False
     emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
-         artist_audition=req.get("artist_audition"),
          songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "
         f"seeds {seeds}, priorities {[s.priority for s in songs]}" + (", instrumental" if instrumental else ""))
@@ -1108,8 +1104,6 @@ def submit_generate(req):
 def submit_render(req):
     """Synthesize a song from its saved tokens: a full-quality render of a draft, or a song whose
     tokens were saved but never synthesized. Same tokens, seed and noise."""
-    import numpy as np
-    from yue2.pipeline import SymbolicPlan
     directory = Path(req["path"])
     if not directory.is_dir():
         # The app addresses songs by their audio.flac path even when the file
@@ -1119,7 +1113,11 @@ def submit_render(req):
         raise ValueError(f"{directory.name} is already queued")
     request_path = directory / "request.json"
     saved = json.loads(request_path.read_text(encoding="utf-8")) if request_path.is_file() else {}
-    quality, steps = render_quality(req, saved, default="full")
+    if saved.get("artist_audition") is not None:
+        raise ValueError("Choose a saved song to render.")
+    import numpy as np
+    from yue2.pipeline import SymbolicPlan
+    quality, steps = render_quality(req, default="full")
     allow_ane = req.get("engines", "gpu+ane" if quality == "full" else "gpu") != "gpu"
     plan = SymbolicPlan.load(directory)
     codec = np.load(directory / "semantic.npy", allow_pickle=False).astype(int).tolist()
@@ -1141,7 +1139,6 @@ def submit_render(req):
     song.decide_engine()
     song.state = SYNTH_WAIT
     emit(event="started", job=directory.parent.name, output=str(directory.parent), title=song.title, control_id=req.get("control_id"),
-         artist_audition=saved.get("artist_audition"),
          songs=[{"index": index, "seed": song.seed, "path": song.path, "priority": song.priority}])
     log(f"Queued {song.label} for {quality} synthesis ({song.steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}, "
         f"priority {song.priority}): about {len(codec) / 25:.0f} s of audio")
@@ -1333,7 +1330,7 @@ def main():
         elif cmd == "quit":
             SCHED.stop(); break
         elif cmd == "stop":
-            SCHED.stop(songs_only=bool(req.get("songs_only")))
+            SCHED.stop()
         elif cmd == "cancel":
             song = SCHED.find(str(Path(req.get("path", ""))))
             if song is None:

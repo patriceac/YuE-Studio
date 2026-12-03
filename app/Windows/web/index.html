@@ -78,13 +78,11 @@
 </dialog>
 <dialog id="editVoice" aria-labelledby="editVoiceTitle">
  <form id="artistVoiceForm">
-  <h2 id="editVoiceTitle">Add voice version</h2>
+  <h2 id="editVoiceTitle">Keep this voice</h2>
   <div class="artist-fields">
-   <label id="voiceArtistField">Artist<select id="voiceArtist"></select></label>
-   <label id="voiceTrackField">Vocal track<select id="voiceTrack"></select></label>
+   <label>Artist<select id="voiceArtist"></select></label>
+   <label>Vocal track<select id="voiceTrack"></select></label>
    <label>Version name<input id="voiceLabel" required></label>
-   <label id="voiceDirectionField">Vocal direction (optional)<input id="voiceDirection"></label>
-   <p id="voiceQuality">High quality · 32 synthesis steps</p>
   </div>
   <div class="actions"><button type="button" data-close>Cancel</button><button class="accent" id="saveVoice">Save version</button></div>
  </form>

@@ -127,7 +127,7 @@ sealed partial class Studio : Form
             RedirectStandardOutput=true, RedirectStandardError=true, StandardInputEncoding=new UTF8Encoding(false),
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8 };
         foreach (var arg in args) info.ArgumentList.Add(arg);
-        // The separately installed singing converter must see the same caches as a direct artist audition.
+        // The separately installed singing converter uses the same caches in Studio and when run directly.
         info.Environment["YUE_STUDIO_CONVERTER_ENV"]=JsonSerializer.Serialize(
             new[]{"HF_HOME","XDG_CACHE_HOME","TORCH_HOME","PYTHONPATH"}.ToDictionary(k=>k,k=>Environment.GetEnvironmentVariable(k)));
         info.Environment["PYTHONUTF8"]="1"; info.Environment["PYTHONIOENCODING"]="utf-8";
@@ -224,17 +224,14 @@ sealed partial class Studio : Form
     void Scan()
     {
         var items=new List<object>();
-        var savedAuditions=Artists.Entries.SelectMany(entry=>entry.Voices).Select(v=>v.SourceTake)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var run in Directory.EnumerateDirectories(Library).OrderDescending()) {
             foreach(var dir in Directory.EnumerateDirectories(run,"song*").Order()) {
                 string path=Path.Combine(dir,"audio.flac");
                 var ready=SongDeletion.IsCompleted(dir);
                 if (!ready && !(File.Exists(Path.Combine(dir,"semantic.npy")) && File.Exists(Path.Combine(dir,"plan_manifest.json")))) continue;
-                var result=ReadJson(dir,ready?"result.json":"tokens.json");
                 var req=ReadJson(dir,"request.json");
-                if (req["artist_audition"] is not null &&
-                    (savedAuditions.Contains(path) || File.Exists(Path.Combine(dir,RetiredAudition)))) continue;
+                if (req["artist_audition"] is not null) continue;
+                var result=ReadJson(dir,ready?"result.json":"tokens.json");
                 items.Add(new {path,run=Path.GetFileName(run),title=S(result,"title"),stage=ready?"ready":"stalled",
                     seed=req["seed"],quality=result["quality"],seconds=result["audio_seconds"]?.GetValue<double>() ?? (result["frames"]?.GetValue<int>() ?? 0)/25.0,
                     request=req, score=File.Exists(Path.Combine(dir,"score.abc"))?File.ReadAllText(Path.Combine(dir,"score.abc")):"",

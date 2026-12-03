@@ -61,14 +61,12 @@ class CompositionCastTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Here we stand|Here"):
                 arrange(dict(self.req,voice_assignments=ranges), 5)
 
-    def test_audition_owner_is_available_before_rendering_begins(self):
-        audition = {"artist": "lena", "label": "Option A"}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(worker, "OUTPUT_DIR", Path(tmp)), \
-                patch.object(worker.SCHED, "submit"), patch.object(worker, "emit") as emit:
-            worker.submit_generate(dict(style="Solo a cappella", lyrics="Day breaks", artist_audition=audition))
-            started = emit.call_args_list[0].kwargs
-            self.assertEqual(started["event"], "started")
-            self.assertEqual(started["artist_audition"], audition)
+    def test_legacy_audition_cannot_be_rerendered_as_a_song(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "request.json").write_text('{"artist_audition": {"artist": "lena"}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Choose a saved song"):
+                worker.submit_render({"path": str(path / "audio.flac")})
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@
   <ItemGroup>
     <Compile Include="../../app/Windows/SongDeletion.cs" Link="SongDeletion.cs"/>
     <Compile Include="../../app/Windows/ArtistLibrary.cs" Link="ArtistLibrary.cs"/>
-    <Compile Include="../../app/Windows/ArtistAudition.cs" Link="ArtistAudition.cs"/>
     <Compile Include="../../app/Windows/StudioWindowPlacement.cs" Link="StudioWindowPlacement.cs"/>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1"/>
     <PackageReference Include="xunit" Version="2.9.2"/>
