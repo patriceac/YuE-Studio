@@ -140,6 +140,14 @@ internal sealed class ArtistLibrary
             ?? throw new ArgumentException($"Choose a saved voice version for {artist.Name}.");
     }
 
+    internal SavedVoice CompositionVoice(ArtistEntry artist)
+    {
+        if (!string.IsNullOrEmpty(artist.ActiveVoice)) return Voice(artist,artist.ActiveVoice);
+        var available=artist.Voices.Where(v=>!v.Deleted);
+        return available.FirstOrDefault(v=>v.Engine=="seed-vc-singing-v1") ?? available.FirstOrDefault()
+            ?? throw new ArgumentException($"Save a voice for {artist.Name} in Artists before generating this sheet.");
+    }
+
     internal ArtistEntry DeleteVoice(string key, string id)
     {
         var entry = Find(key);

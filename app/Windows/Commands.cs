@@ -41,8 +41,15 @@ sealed partial class Studio
             case "generate":
                 if (installing || writing) throw new InvalidOperationException("Wait for the current setup or writing task to finish.");
                 if (msg["batch"]!.GetValue<int>() is <1 or >8) throw new ArgumentException("Choose 1 to 8 variations.");
-                if (msg["guidance"] != null)
-                    Post(new { @event="guidanceNotice", message="YuE will interpret the cast and directions as a prompt. Layered takes use timed cues and recorded voices." });
+                if (S(msg,"cue_source") is {Length:>0} basis && msg["batch"]!.GetValue<int>()==1) {
+                    var revision=await Control("studio_apply_sheet",new JsonObject {["source"]=basis,
+                        ["title"]=S(msg,"title"), ["sheet"]=S(msg,"authored_lyrics")});
+                    if (submissions.TryGetValue(S(msg,"control_id"),out var submitted))
+                        submitted.TrySetResult(new JsonObject {["event"]="started",["songs"]=new JsonArray(
+                            new JsonObject {["path"]=revision["path"]!.DeepClone(),["quality"]="mix"})});
+                    break;
+                }
+                BindCompositionCast(msg);
                 Send(msg); pendingSubmits++; break;
             case "render":
                 var renderPath = Path.GetFullPath(S(msg,"path"));

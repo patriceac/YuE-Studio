@@ -72,7 +72,7 @@ TOOLS = {
                            schema({"source":string("Original layered take audio.flac"),"sheet":sheet["sheet"],"title":sheet["title"]}, ["source"])),
     "studio_set_sheet": ("Open or revise the rehearsal sheet in Compose.", schema({**sheet, "abc": string("Optional complete ABC score"),
                                                                                    "instrumental": {"type":"boolean"}}, sheet)),
-    "studio_generate": ("Queue the open composition with the YuE generator. A YuE mix approximates casting directions.",
+    "studio_generate": ("Queue the open composition. Named artist parts use their saved voices on separate timed tracks over a YuE backing.",
                         schema({"quality": {"enum": ["draft", "full"]}})),
     "studio_play": ("Play a completed take in the desktop app.", schema({"path": string("Library audio.flac")}, ["path"])),
     "studio_pause": ("Pause the Studio player.", schema({})),
@@ -92,7 +92,7 @@ TOOLS = {
                              "Uses the same recordings at their original timeline positions. Supply the revised sheet.",
                              schema({**sheet, "source": string("Existing layered take audio.flac"),
                                      "singers": {"type": "array", "items": {"type": "string"}},
-                                     "anchor": string("Existing lyric anchor")}, ["title", "sheet", "source", "singers", "anchor"])),
+                                     "anchor": string("Named anchor or unique sung phrase in a scored vocal track")}, ["title", "sheet", "source", "singers", "anchor"])),
 }
 
 

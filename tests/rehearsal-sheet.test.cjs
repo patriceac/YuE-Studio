@@ -15,6 +15,24 @@ test("only sung lines and structure reach Lyrics; quoted directions stay in Styl
 
 const cast = ["LÉNA", "JUN", "SEN", "Li Jin"].map(name=>({name,kind:"artist"}));
 
+test("an explicit new artist reaches casting even before they have a saved profile", () => {
+  const parsed = parseRehearsalSheet("#### MONA\nSing this.\nArtist: Zoé\nWith me.",cast);
+  assert.deepEqual(Array.from(parsed.cast),["MONA","Zoé"]);
+  assert.deepEqual(Array.from(parsed.cues,c=>c.at),["Sing this.","With me."]);
+});
+
+test("Reuse applies a moved entry to saved recordings and regenerates when the music changes", () => {
+  const original="LÉNA: Find my way\n> JUN joins on « my ».\nTogether.";
+  const revised=original.replace("« my »","« way »");
+  const guidance=parseRehearsalSheet(revised,cast);
+  const take={quality:"full",request:{authored_lyrics:original,sheet_style:"Pop",seed:3}};
+  const req={authored_lyrics:revised,lyrics:guidance.lyrics,guidance,sheet_style:"Pop",seed:3,
+             quality:"full",batch:1,abc:"",abc_open:false};
+  assert.equal(context.isCueRevision(req,take,cast),true);
+  assert.equal(context.isCueRevision({...req,sheet_style:"Rock"},take,cast),false);
+  assert.equal(context.isCueRevision({...req,lyrics:"New verse"},take,cast),false);
+});
+
 test("the pasted French song keeps the arrangement, singer and cues out of sung words", () => {
   const sheet = "## Paroles et arrangement\n### Les paroles\n#### JUN\nJe chante.\\\nEncore.\n" +
     "#### Refrain · LÉNA\nCe soir.\n*Huit mesures de danse.*\n### L’arrangement\n#### Le refrain\n" +

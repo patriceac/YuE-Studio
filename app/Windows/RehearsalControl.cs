@@ -92,6 +92,7 @@ sealed partial class Studio
                 if (args["quality"] != null) {
                     var quality=S(args,"quality");
                     if(quality is not ("draft" or "full")) throw new ArgumentException("Choose draft or full.");
+                    if (quality!=S(request,"quality")) request.Remove("cue_source");
                     request["quality"]=quality;
                 }
                 return await SubmitControl(request);
@@ -118,7 +119,8 @@ sealed partial class Studio
                         if (!args.ContainsKey("title")) args["title"]=S(open,"title");
                         args["apply_sheet"]=true;
                         var prior=ReadJson(sourceFolder,"request.json");
-                        args["source_lyrics"]=(await PageControl("guidance",new JsonObject {["sheet"]=S(prior,"rehearsal_sheet")}))["lyrics"]?.DeepClone();
+                        var authored=prior["rehearsal_sheet"] ?? prior["authored_lyrics"] ?? prior["lyrics"];
+                        args["source_lyrics"]=(await PageControl("guidance",new JsonObject {["sheet"]=authored?.DeepClone()}))["lyrics"]?.DeepClone();
                     }
                 }
                 else {

@@ -38,7 +38,8 @@ function parseRehearsalSheet(text, catalog = []) {
       words.push("[" + (form || "Verse") + "]");
       sectionStarts.push({form:form || "Verse", label:section, offset:words.length});
     }
-    direction(value, "heading");
+    const artistHeading = markdownLevel >= 2 && !form && /^[\p{Lu}][\p{Lu}\d .’'-]*$/u.test(value);
+    direction(value, artistHeading ? "artist" : "heading");
   }
   for (const raw of text.split(/\r?\n/)) {
     let line = raw.trim().replace(/\\$/, "").trimEnd();
@@ -55,10 +56,10 @@ function parseRehearsalSheet(text, catalog = []) {
       direction(line,"heading"); continue;
     }
     const metadata = /^(artist(?:s)?|artiste(?:s)?|vocals?|instructions?|direction(?:s)?)\s*[:：]\s*(.+)$/i.exec(line);
-    if (metadata) { direction(metadata[2], /^(?:artist|vocal)/i.test(metadata[1])?"heading":"direction"); continue; }
+    if (metadata) { direction(metadata[2], /^(?:artist|vocal)/i.test(metadata[1])?"artist":"direction"); continue; }
     const speaker = /^([^[\]():：]{1,100})[:：]\s*(.*)$/.exec(line);
     if (speaker && (namedArtists(speaker[1],catalog).length || /^[\p{Lu}][\p{Lu}\d .’'-]*$/u.test(speaker[1]))) {
-      direction(speaker[1], "heading"); line = speaker[2];
+      direction(speaker[1], "artist"); line = speaker[2];
     }
     // Brackets carry production notes. Parenthesised backing lyrics remain singable.
     line = line.replace(/\[([^\]\n]+)\]|\(([^()\n]+)\)/g, (original, bracket, paren, index) => {
@@ -120,6 +121,8 @@ function parseRehearsalSheet(text, catalog = []) {
       const references = namedArtists(unquoted, catalog);
       const names = [...new Set(references.flatMap(a=>a.kind==="group"
         ? (a.members||[]).map(id=>catalog.find(m=>m.id===id)?.name).filter(Boolean) : [a.name]))];
+      if (!names.length && item.type==="artist" && !formOf(unquoted) && !lyricInstruction.test(unquoted))
+        names.push(unquoted.trim());
       for (const name of names) performers.add(name);
       const quotes = [...sentence.matchAll(/[«“"]\s*(.+?)\s*[»”"]/g)].map(m=>m[1]);
       const quote = quotes[0];
@@ -127,7 +130,7 @@ function parseRehearsalSheet(text, catalog = []) {
       const low = /dans le grave|low harmony|low register/i.test(unquoted);
       const joins = /\b(?:entrent?|rejoi(?:nt|gnent)|joins?|enters?|come in)\b/i.test(unquoted);
       const sings = /chant(?:e|ent)\b|commenc|seul|solo|starts?|sings?|répond|answers?|en lead/i.test(unquoted);
-      const artistLabel = (item.type==="heading" || item.type==="inline") && names.length;
+      const artistLabel = (item.type==="artist" || item.type==="heading" || item.type==="inline") && names.length;
       let at = quote && (joins || sings || soft) ? quote : next;
       if (!at && /\b(?:le|la)\s+demande\b/i.test(unquoted)) at=lyricReference;
       const sungQuote=quotes.find(q=>words.some(w=>!w.startsWith("[") && foldCue(w).includes(foldCue(q))));
@@ -182,4 +185,17 @@ function parseRehearsalSheet(text, catalog = []) {
     [a.name, a.voiceType, a.description].filter(Boolean).join(" · "));
   return {lyrics, annotated, directions:[...directionText,...profiles].join("\n"), cast, cues,
           libraryArtists:catalog.filter(a=>a.kind==="artist").map(a=>a.name)};
+}
+
+function isCueRevision(request,take,catalog){
+  const old=take.request, original=old?.authored_lyrics??old?.rehearsal_sheet;
+  if(!original || !request.authored_lyrics || original===request.authored_lyrics || request.instrumental ||
+     request.batch!==1 || request.sheet_style!==old.sheet_style || request.abc!==(old.abc||"") ||
+     request.abc_open!==!!old.abc_open || (old.cot && request.cot!==old.cot))return false;
+  if(take.quality!=="mix" && (request.quality!==take.quality || request.random_seed || request.seed!==old.seed))return false;
+  const previous=parseRehearsalSheet(original,catalog);
+  const scoreDirections=cues=>cues.filter(c=>c.action==="direction").map(c=>c.instruction).join("\n");
+  return request.lyrics===previous.lyrics && request.guidance?.cast.length>0 &&
+         scoreDirections(request.guidance.cues)===scoreDirections(previous.cues) &&
+         request.guidance.cast.every(name=>previous.cast.includes(name));
 }

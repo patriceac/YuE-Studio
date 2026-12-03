@@ -21,6 +21,7 @@ for(let n=1;n<=8;n++)$("batch").add(new Option(n,n));
 const defaults={style:"English, warm piano pop, expressive female voice, acoustic piano, rounded bass and light drums, 88 BPM",
 lyrics:"[Verse]\nCity fades, the night grows wide\nSilent hills in silver light\nA long road, a colder sky\nStill it pulls me on tonight\n\n[Chorus]\nNorthern lights, across the sky\nDancing colors, you and I\nFar from noise, the world feels right\nUnder the northern lights",batch:"1",cot:"full",length:"120",seed:"831001"};
 let saved={};try{saved=JSON.parse(localStorage.getItem("compose")||"{}")}catch{}
+let castBasis=saved.castBasis||"";
 const fields=["style","lyrics","batch","cot","length","seed","title","abc","theme","sheet"];
 for(const key of fields)$(key).value=saved[key]??defaults[key]??"";
 $("instrumental").checked=!!saved.instrumental;$("abcOpen").checked=!!saved.abcOpen;
@@ -28,7 +29,7 @@ choose("quality",saved.quality||"draft");choose("seedMode",saved.seedMode||"rand
 choose("inputMode",saved.inputMode||"lyrics");
 function showInputMode(){const sheet=checked("inputMode")==="sheet";$("lyrics").hidden=sheet;$("sheet").hidden=!sheet;$("writeBtn").hidden=sheet}
 document.querySelectorAll('input[name="inputMode"]').forEach(input=>input.onchange=showInputMode);showInputMode();
-function persist(){const d=Object.fromEntries(fields.map(k=>[k,$(k).value]));Object.assign(d,{instrumental:$("instrumental").checked,abcOpen:$("abcOpen").checked,inputMode:checked("inputMode"),quality:checked("quality"),seedMode:checked("seedMode"),autoTitle});localStorage.setItem("compose",JSON.stringify(d));$("seed").disabled=d.seedMode==="random";$("batchtext").textContent="Generate "+d.batch+" variation"+(d.batch==="1"?"":"s")}
+function persist(){const d=Object.fromEntries(fields.map(k=>[k,$(k).value]));Object.assign(d,{castBasis,instrumental:$("instrumental").checked,abcOpen:$("abcOpen").checked,inputMode:checked("inputMode"),quality:checked("quality"),seedMode:checked("seedMode"),autoTitle});localStorage.setItem("compose",JSON.stringify(d));$("seed").disabled=d.seedMode==="random";$("batchtext").textContent="Generate "+d.batch+" variation"+(d.batch==="1"?"":"s")}
 document.addEventListener("input",persist);persist();
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 click("settingsBtn",()=>show("settings"));click("scoreToggle",()=>{const hidden=$("scorebox").hidden;$("scorebox").hidden=!hidden;$("scoreToggle").setAttribute("aria-expanded",hidden)});
@@ -55,12 +56,31 @@ function formRequest(){
  const sheet=checked("inputMode")==="sheet"?$("sheet").value:null;
  const source=sheet??$("lyrics").value;
  const parsed=parseRehearsalSheet(source,state.cast);
- return {title,style:[ $("style").value, parsed.directions ].filter(Boolean).join("\n"),lyrics:parsed.lyrics,
+ const request={title,style:[ $("style").value, parsed.directions ].filter(Boolean).join("\n"),lyrics:parsed.lyrics,
  ...(sheet!==null?{rehearsal_sheet:sheet,sheet_style:$("style").value}:{}),
  ...(parsed.annotated?{authored_lyrics:source,sheet_style:$("style").value,guidance:{cast:parsed.cast,cues:parsed.cues,mode:"prompt"}}:{}),
  cot:$("cot").value,seed:Number($("seed").value),
  random_seed:checked("seedMode")==="random",batch:Number($("batch").value),max_tokens:Number($("length").value)*25,
  abc:$("abc").value,abc_open:$("abcOpen").checked,quality:checked("quality"),engines:$("phone").value?"gpu+ane":"gpu",instrumental:$("instrumental").checked};
+ const take=songs.get(castBasis);
+ if(take?.stage==="ready" && isCueRevision(request,take,state.cast))request.cue_source=take.path;
+ return request;
+}
+
+function reuseSong(s){
+ const v=s.request;
+ $("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";
+ choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();
+ if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";
+ castBasis=s.quality==="mix"||v.guidance?.mode==="layered"?s.path:"";
+ $("abc").value=castBasis?(v.abc||""):(s.score||v.abc||"");$("abcOpen").checked=!!v.abc_open;
+ if(v.cot)$("cot").value=v.cot;
+ if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}
+ if(castBasis){
+  $("batch").value="1";if(s.quality!=="mix")choose("quality",s.quality);
+  notice("Edit a vocal cue and add to queue to keep this performance.");
+ }
+ persist();visibleMenu="";draw();
 }
 function submitRequest(r){if(!r.title || r.title===autoTitle){const first=r.lyrics.split("\n").find(x=>x.trim()&&!x.trim().startsWith("["));autoTitle=words((r.instrumental?"":first)||r.style,5);r.title=autoTitle;$("title").value=autoTitle}persist();send("generate",r)}
 listen("form","submit",e=>{e.preventDefault();if(!state.runtime){show("settings");return}if(!state.connected){notice("Connecting to the worker");send("restart");return}const r=formRequest();if(!r.lyrics.split("\n").some(line=>line.trim()&&!/^\[.*\]$/.test(line.trim()))&&!r.instrumental){notice("Enter lyrics or choose Instrumental");return}
@@ -141,8 +161,8 @@ function row(s){
   if(unfinishedStages.includes(s.stage))r.append(deleteButton(s));
   r.append(more);
  }
- if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
- if(s.stage==="ready"&&(s.quality==="mix"||s.request?.artist_audition))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
+ if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>reuseSong(s)));
+ if(s.stage==="ready"&&(s.quality==="mix"||s.request?.artist_audition||s.request?.guidance?.mode==="layered"))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
  if(s.stage==="ready"&&s.quality!=="mix")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
 }
@@ -192,7 +212,7 @@ function controlStudio(action, args) {
   if(args.title!==$("title").value){$("abc").value="";$("abcOpen").checked=false;$("instrumental").checked=false;$("cot").value="full"}
   if(args.abc!==undefined){$("abc").value=args.abc;$("abcOpen").checked=false;if(args.abc&&$("cot").value==="off")$("cot").value="full"}
   if(args.instrumental!==undefined)$("instrumental").checked=args.instrumental;
-  $("title").value=args.title;$("style").value=args.style;$("sheet").value=args.sheet;
+  castBasis="";$("title").value=args.title;$("style").value=args.style;$("sheet").value=args.sheet;
   choose("inputMode","sheet");showInputMode();autoTitle="";persist();return {title:args.title};
  }
  if(action==="request")return formRequest();

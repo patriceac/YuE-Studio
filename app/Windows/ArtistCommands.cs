@@ -118,14 +118,45 @@ sealed partial class Studio
             if (track["notes"] is not JsonArray || track["path"]!=null || track["voice"]!=null)
                 throw new ArgumentException("Use notes with a saved artist voice. Replace any manual voice override.");
             var artist=Artists.Find(key);
-            var voice=Artists.Voice(artist,S(track,"voice_version"));
-            if (voice.Engine=="seed-vc-singing-v1") track["singing_reference"]=Artists.VoiceReference(voice);
-            else if (voice.Engine!="espeak-praat-v1") throw new ArgumentException("This saved voice needs a different renderer.");
-            track["voice"]=voice.Variant;
-            track["language"]=voice.Language;
-            if (string.IsNullOrWhiteSpace(S(track,"name"))) track["name"]=artist.Name;
-            track["artist_voice"]=new JsonObject { ["artist"]=artist.Id, ["name"]=artist.Name,
-                ["version"]=voice.Id, ["label"]=voice.Label, ["engine"]=voice.Engine };
+            BindVoice(track,artist,Artists.Voice(artist,S(track,"voice_version")));
         }
+    }
+
+    void BindVoice(JsonObject track, ArtistEntry artist, SavedVoice voice)
+    {
+        if (voice.Engine=="seed-vc-singing-v1") track["singing_reference"]=Artists.VoiceReference(voice);
+        else if (voice.Engine!="espeak-praat-v1") throw new ArgumentException("This saved voice needs a different renderer.");
+        track["voice"]=voice.Variant;
+        track["language"]=voice.Language;
+        if (string.IsNullOrWhiteSpace(S(track,"name"))) track["name"]=artist.Name;
+        track["artist_voice"]=new JsonObject { ["artist"]=artist.Id, ["name"]=artist.Name,
+            ["version"]=voice.Id, ["label"]=voice.Label, ["engine"]=voice.Engine };
+    }
+
+    void BindCompositionCast(JsonObject request)
+    {
+        request.Remove("cast_voices");
+        if (request["instrumental"]?.GetValue<bool>()==true || request["guidance"] is not JsonObject guidance ||
+            guidance["cues"] is not JsonArray cues) return;
+        var cast=new JsonArray();
+        var labels=new List<string>();
+        var names=cues.OfType<JsonObject>().Where(c=>S(c,"action") is "set" or "join" or "soft")
+            .SelectMany(c=>c["artists"]!.AsArray()).Select(n=>n!.GetValue<string>()).Distinct();
+        foreach (var name in names) {
+            var artist=Artists.Find(name);
+            var voice=Artists.CompositionVoice(artist);
+            var track=new JsonObject();
+            BindVoice(track,artist,voice);
+            track["voice_type"]=artist.VoiceType;
+            track["artist_voice"]!["selection"]=artist.ActiveVoice==voice.Id ? "active" : "take";
+            cast.Add(track);
+            labels.Add(artist.Name+" · "+voice.Label);
+        }
+        if (cast.Count==0) return;
+        if (cast.Any(t=>t!["singing_reference"]!=null) && !File.Exists(Path.Combine(root,"singing-converter.json")))
+            throw new InvalidOperationException("Set up the local singing converter to use these artist recordings.");
+        request["cast_voices"]=cast;
+        guidance["mode"]="layered";
+        Post(new { @event="guidanceNotice", message="Singing this take: "+string.Join(", ",labels) });
     }
 }

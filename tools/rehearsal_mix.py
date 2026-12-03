@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 import soundfile as sf
-from rehearsal_cues import apply_levels, compile_mix, sung_words
+from rehearsal_cues import apply_levels, compile_mix, cue_time, sung_words
 
 
 def render_take(library, run, request):
@@ -18,6 +18,7 @@ def render_take(library, run, request):
     anchors = request.get("anchors")
     tracks = request.get("tracks")
     parent = request.get("source")
+    timing_style = request.get("style", "")
     guidance = request.get("guidance")
     automation, report = {}, None
     silences = []
@@ -28,6 +29,7 @@ def render_take(library, run, request):
         metadata = json.loads((original.parent / "layers.json").read_text(encoding="utf-8"))
         anchors, tracks = metadata["anchors"], metadata["tracks"]
         previous = json.loads((original.parent / "request.json").read_text(encoding="utf-8"))
+        timing_style = request.get("style", metadata.get("timing_style", previous.get("sheet_style", "")))
         request = {"style": previous.get("sheet_style", ""), **request}
         tracks = [dict(t, path=str(original.parent / t["path"])) for t in tracks]
         if request.get("apply_sheet"):
@@ -38,7 +40,11 @@ def render_take(library, run, request):
             if not names or len(set(names)) != len(names) or set(names) - {t["name"] for t in tracks}:
                 raise ValueError("Select existing, distinct track names.")
             if request["anchor"] not in anchors:
-                raise ValueError("Unknown entrance anchor.")
+                phrase = request["anchor"]
+                parts = [t["guide"]["notes"] for t in tracks if t.get("guide", {}).get("notes")]
+                if not parts:
+                    raise ValueError("Unknown entrance anchor.")
+                anchors[phrase] = cue_time({"at":phrase, "section":"", "instruction":phrase}, anchors, parts)
             for track in tracks:
                 if track["name"] in names:
                     track["entrance"] = request["anchor"]
@@ -63,7 +69,7 @@ def render_take(library, run, request):
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("Each track needs a distinct name.")
     if guidance:
-        automation, report = compile_mix(guidance, anchors, tracks, request.get("style", ""))
+        automation, report = compile_mix(guidance, anchors, tracks, timing_style)
         silences = [[cue["seconds"],cue["end"]] for cue in report["applied"] if cue["action"]=="silence"]
         for track in tracks:
             authored = [c for c in report["applied"] if track["name"] in c["artists"]]
@@ -156,7 +162,8 @@ def render_take(library, run, request):
                 output.write(block)
         def save(name, value):
             (folder / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation, "silences":silences})
+        save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation,
+                             "silences":silences, "timing_style":timing_style})
         save("request.json", {"rehearsal_sheet": request["sheet"], "sheet_style": request.get("style", ""),
                               **({"guidance":report} if report else {})})
         save("result.json", {"title": request["title"], "quality": "mix", "audio_seconds": frames / rate})

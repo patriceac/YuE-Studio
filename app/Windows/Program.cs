@@ -125,6 +125,9 @@ sealed partial class Studio : Form
             RedirectStandardOutput=true, RedirectStandardError=true, StandardInputEncoding=new UTF8Encoding(false),
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8 };
         foreach (var arg in args) info.ArgumentList.Add(arg);
+        // The separately installed singing converter must see the same caches as a direct artist audition.
+        info.Environment["YUE_STUDIO_CONVERTER_ENV"]=JsonSerializer.Serialize(
+            new[]{"HF_HOME","XDG_CACHE_HOME","TORCH_HOME","PYTHONPATH"}.ToDictionary(k=>k,k=>Environment.GetEnvironmentVariable(k)));
         info.Environment["PYTHONUTF8"]="1"; info.Environment["PYTHONIOENCODING"]="utf-8";
         info.Environment["PYTHONPATH"]=Path.Combine(app,"engine","src");
         info.Environment["YUE_STUDIO_HOME"]=root;

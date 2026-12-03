@@ -27,7 +27,14 @@ def render_singing(singer, output, track, rate, frames):
         guide=Path(temp) / "guide.wav"
         converted=Path(temp) / "converted.wav"
         singer.write(guide, dict(track, gain=.28, pan=0), conversion_rate, round(frames*conversion_rate/rate))
+        environment = os.environ.copy()
+        for key, value in json.loads(environment.pop("YUE_STUDIO_CONVERTER_ENV", "{}")).items():
+            if value is None:
+                environment.pop(key, None)
+            else:
+                environment[key] = value
         run=subprocess.run([*command, "--source",str(guide),"--reference",track["singing_reference"],"--output",str(converted)],
+                           env=environment,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if run.returncode!=0 or not converted.is_file():

@@ -17,5 +17,6 @@
     <Content Include="../../tools/yue2_worker.py;../../tools/download_models.py;../../tools/transcribe_sheetsage.py;../../tools/studio_assist.py;../../tools/discover_phone.py;../../tools/windows_setup.py;../../tools/rehearsal_mix.py;../../tools/rehearsal_cues.py;../../tools/rehearsal_voice.py;../../tools/rehearsal_singing.py;../../tools/studio_mcp.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../pyproject.toml;../../LICENSE;../../MODEL_LICENSE;../../THIRD_PARTY_NOTICES.md" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../licenses/*" Link="engine/licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../../tools/cast_score.py;../../tools/cast_render.py;../../skills/yue2-music/scripts/abc_tools.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

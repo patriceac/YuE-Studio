@@ -346,6 +346,9 @@ class Song:
         self.wants_ane = False                    # decided once the song's length is known
         self.program_ready = threading.Event()    # its Neural Engine program is compiled
         self.program_failed = False
+        self.cast_score = None
+        self.cast_input = None
+        self.compose_request = {}
         self.migrate = None                       # "ane" / "remote": granted that engine mid-solve
         self.migrated = False
         self.remote_failed = False                # the iPhone could not run this song's length
@@ -544,6 +547,8 @@ def save_tokens(song):
     import numpy as np
     from yue2.storage import write_json
     song.directory.mkdir(parents=True, exist_ok=True)
+    if song.cast_score is not None:
+        write_json(song.directory / "cast-score.json", song.cast_score)
     song.plan.save(song.directory)
     np.save(song.directory / "semantic.npy", np.asarray(song.codec, dtype=np.int32))
     write_json(song.directory / "request.json", {**song.request.to_dict(), **getattr(song, "sheet_metadata", {})})
@@ -617,13 +622,17 @@ def run_batch(batch):
             log(f"Scores planned: {[len(p.abc_ids) for p in plans]} tokens in {timing['seconds']:.0f} s")
             # Instrumental: re-plan from the score with its vocal voice silenced, so the tokens carry no sung melody.
             for i, (s, p) in enumerate(zip(songs, plans)):
-                if s.instrumental and p.abc and (r := silenced_request(p.request, p.abc, "planned")) is not None:
+                if s.cast_input is not None:
+                    plans[i] = pipe.plan(request=cast_backing_request(s,p.abc))
+                elif s.instrumental and p.abc and (r := silenced_request(p.request, p.abc, "planned")) is not None:
                     plans[i] = pipe.plan(request=r)
         else:
             # A supplied score (pasted or transcribed) skips planning, so its vocal voice is silenced here.
             plans = []
             for s, r in zip(songs, requests):
-                if s.instrumental and r.abc:
+                if s.cast_score is not None:
+                    r = s.backing_request
+                elif s.instrumental and r.abc:
                     r = silenced_request(r, r.abc, "supplied") or r
                 plans.append(pipe.plan(request=r))
         counts[:] = [0] * n
@@ -631,12 +640,15 @@ def run_batch(batch):
             s.set_state(TOKENIZING, "generating song tokens")
         limits = [s.limit for s in songs]
         sampling = dataclasses.replace(pipe.generation_config.semantic, max_tokens=max(limits),
-                                       min_tokens=min(pipe.generation_config.semantic.min_tokens, max(limits)))
+                                       min_tokens=max(limits) if songs[0].cast_score is not None else
+                                       min(pipe.generation_config.semantic.min_tokens, max(limits)))
 
         released = set()
         def release_song(i, tokens, t, truncated):
             s, plan = songs[i], plans[i]
             released.add(i)
+            if s.cast_score is not None and len(tokens) >= s.limit:
+                truncated = False  # The instrumental reached its scored ending.
             s.plan, s.codec, s.timing, s.truncated = plan, [int(x) - CODEC_OFFSET for x in tokens], t, truncated
             s.decide_engine()
             save_tokens(s)
@@ -651,7 +663,7 @@ def run_batch(batch):
                 release_song(i, tokens, t, bool(t.get("truncated", False)))
 
         rows, timing = generate_tokens(model, [p.prefix for p in plans], sampling, [s.seed for s in songs], "semantic",
-                                               legacy_off=(songs[0].mode == "off"), cancelled=cancelled,
+                                               legacy_off=(plans[0].request.cot == "off"), cancelled=cancelled,
                                                on_token=reporter("semantic", max(limits), max(len(p.prefix) for p in plans)),
                                                lock=TORCH_LOCK, on_row_done=on_row_done, limits=limits)
         log(f"Batch done: {[len(r[0]) for r in rows]} tokens in {timing['seconds']:.0f} s ({1000 * (timing.get('mean_step_seconds', 1 / max(timing.get('output_tps', 1), 0.001)) or 0):.0f} ms per step)")
@@ -972,14 +984,21 @@ def run_render(song):
                                  {"semantic": song.timing or {}, "nar_seconds": song.nar_seconds, "vae_seconds": time.perf_counter() - t1},
                                  identity({"request": plan.request.to_dict(), "config": config, "weights": pipe.weights}))
         directory = song.directory
-        if song.quality == "full" and (directory / "audio.flac").exists() and \
-                json.loads((directory / "result.json").read_text()).get("quality") == "draft":
-            (directory / "audio.flac").replace(directory / "draft.flac")      # keep the preview beside the final render
-        result = result_song.save_artifacts(directory, request_metadata=getattr(song, "sheet_metadata", None))
-        result.update({"quality": song.quality, "ode_steps": song.steps, "nar_engine": song.used_engine, "priority": song.priority,
-                       "title": song.title})
-        (directory / "result.json").write_text(json.dumps(result, indent=2))
-        length = len(audio) / 48000
+        if song.cast_score is not None:
+            from cast_render import render_cast
+            if WINDOWS and any(t.get("reference_file") for t in song.cast_score["tracks"]):
+                with MODEL_LOCK, TORCH_LOCK:
+                    pipe.close()     # Windows schedules one GPU job at a time. Make room for the singing converter.
+            render_cast(song, result_song)
+        else:
+            if song.quality == "full" and (directory / "audio.flac").exists() and \
+                    json.loads((directory / "result.json").read_text()).get("quality") == "draft":
+                (directory / "audio.flac").replace(directory / "draft.flac")
+            result = result_song.save_artifacts(directory, request_metadata=getattr(song, "sheet_metadata", None))
+            result.update({"quality": song.quality, "ode_steps": song.steps, "nar_engine": song.used_engine, "priority": song.priority,
+                           "title": song.title})
+            (directory / "result.json").write_text(json.dumps(result, indent=2))
+        length = len(result_song.audio) / 48000
         log(f"Saved {directory / 'audio.flac'} ({length:.1f} s, {song.quality})")
         emit(event="song", index=song.index, path=song.path, score=plan.abc or "", seconds=round(length, 1), seed=song.seed,
              truncated=bool(song.truncated or plan.truncated), quality=song.quality, steps=song.steps, engine=song.used_engine,
@@ -1008,6 +1027,21 @@ def slug(title, limit=40):
 
 
 REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "artist_audition")
+
+
+def cast_backing_request(song, abc):
+    import dataclasses
+    import math
+    from cast_score import arrange
+    from yue2.instrumental import instrumental_tags, silence_vocals, structure_only
+    score, song.cast_score = arrange(song.cast_input, song.seed, abc)
+    song.limit = min(song.limit, math.ceil(song.cast_score["duration"]*25)+1)
+    song.compose_request = {**song.request.to_dict(), "abc":song.cast_input.get("abc") or None}
+    directions = [c["instruction"] for c in song.cast_input["guidance"]["cues"] if c["action"]=="direction" and
+                  not c.get("artists") and not any(q in c["instruction"] for q in ('«','“','"'))]
+    style = "\n".join([song.cast_input["sheet_style"], *dict.fromkeys(directions)])
+    return dataclasses.replace(song.request, style=instrumental_tags(style), lyrics=structure_only(song.request.lyrics),
+                               abc=silence_vocals(score), abc_open=False, cot="full", cfg_scale=None)
 
 
 def render_quality(req, metadata, default):
@@ -1039,6 +1073,8 @@ def submit_generate(req):
     if abc_open:
         from yue2.hum import hum_opening
         abc = hum_opening(abc)                       # the hummed line as the Vocal voice, ending on its last note
+        if req.get("cast_voices") and mode == "off":
+            mode = "full"                            # finish the melody before assigning its words to the cast
     title = " ".join(str(req.get("title", "")).split())[:120]
     with STAMPS_LOCK:                                    # two jobs submitted in the same second must not share a folder
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + (f"-{slug(title)}" if slug(title) else "")
@@ -1055,6 +1091,12 @@ def submit_generate(req):
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
         songs[-1].sheet_metadata = {key: req[key] for key in REQUEST_METADATA if key in req}
+        if req.get("cast_voices") and not instrumental and not req.get("artist_audition"):
+            song = songs[-1]
+            song.cast_input = req
+            if not abc_open:
+                song.backing_request = cast_backing_request(song, abc)
+                song.needs_plan = False
     emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
          songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "
@@ -1090,6 +1132,9 @@ def submit_render(req):
     song = Song(directory.parent.name, index, plan.request.seed, plan.request, directory, quality, steps, 9000,
                 allow_ane=allow_ane, title=str(previous.get("title", "")))
     song.sheet_metadata = {key: saved[key] for key in REQUEST_METADATA if key in saved}
+    if saved.get("guidance", {}).get("mode")=="layered":
+        song.cast_score = json.loads((directory/"cast-score.json").read_text(encoding="utf-8"))
+        song.compose_request = {k:saved[k] for k in plan.request.to_dict() if k in saved}
     song.plan, song.codec, song.truncated = plan, codec, truncated
     song.timing = previous.get("timing", {}) if "frames" in previous else {}
     song.decide_engine()
@@ -1266,6 +1311,8 @@ def main():
         import torch
         # Transformers can load SciPy's BLAS DLLs. Initialize them before reading from the pipe.
         from yue2 import modeling_yue2, pipeline
+        from cast_render import recover_cast_publications
+        recover_cast_publications(OUTPUT_DIR)
         if torch.cuda.is_available():
             ready["gpu"] = torch.cuda.get_device_name(0)
     emit(event="ready", **ready)

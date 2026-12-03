@@ -111,4 +111,21 @@ public sealed class ArtistLibraryTests
             Directory.Delete(Path,recursive:true);
         }
     }
+
+    [Fact]
+    public void CompositionUsesActiveVoiceFirstAndPinsAnAvailableAuditionWithoutChangingTheArtist()
+    {
+        using var root = new TestDataRoot();
+        var library = new ArtistLibrary(root.Path);
+        var artist = library.Save("", "JUN", "artist", "male", "", []);
+        Assert.Throws<ArgumentException>(()=>library.CompositionVoice(artist));
+        File.WriteAllBytes(root.Sample, [.. "fLaC"u8.ToArray(), .. new byte[40]]);
+        var guide = library.SaveVoice(artist.Id,"Guide","m3","fr",root.Sample,false).Voices.Single();
+        artist = library.SaveVoice(artist.Id,"Ténor","m3","fr",root.Sample,false,reference:root.Sample);
+        Assert.Equal("Ténor",library.CompositionVoice(artist).Label);
+        Assert.Null(library.Find(artist.Id).ActiveVoice);
+        Assert.Equal(guide.Id,library.CompositionVoice(library.SetActive(artist.Id,guide.Id)).Id);
+        artist = library.DeleteVoice(artist.Id,guide.Id);
+        Assert.Equal("Ténor",library.CompositionVoice(artist).Label);
+    }
 }
