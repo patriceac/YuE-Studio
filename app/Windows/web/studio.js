@@ -238,4 +238,5 @@ function controlStudio(action, args) {
   audio.loop=false;$("repeat").classList.remove("on");playSong(song,true);return {path:song.path};
  }
 }
-window.chrome?.webview?.addEventListener("message",e=>receive(e.data));draw();send("init");
+window.chrome?.webview?.addEventListener("message",e=>receive(e.data));
+document.addEventListener("DOMContentLoaded",()=>{draw();send("init")});
