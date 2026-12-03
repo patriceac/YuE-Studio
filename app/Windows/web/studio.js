@@ -10,6 +10,7 @@ const words=(s,n)=>s.trim().split(/\s+/).slice(0,n).join(" ");
 let state={}, songs=new Map(), selection="", source=null, recorder=null, stream=null, recStart=0, recTimer, discard=false;
 let visibleMenu="", logs=[], transcriptionRunning=false, speakerName="", lastPhone="", autoTitle="", pendingWriter=null;
 const audio=$("audio"), activeStages=["queued","planning","tokens","synth","decode"];
+const unfinishedStages=["failed","cancelled","stalled"];
 function el(tag,cls,text){const node=document.createElement(tag);node.className=cls||"";if(text!=null)node.textContent=text;return node}
 function button(label,fn,cls){const node=el("button",cls,label);node.type="button";node.onclick=fn;return node}
 function notice(text){$("notice").textContent=text;$("notice").hidden=false;clearTimeout(notice.timer);notice.timer=setTimeout(()=>$("notice").hidden=true,6200)}
@@ -115,6 +116,11 @@ function askToDelete(s){
  };
  show("deleteSong");
 }
+function deleteButton(s){
+ const remove=button("Delete",()=>askToDelete(s),"song-delete");
+ remove.setAttribute("aria-label","Delete "+(s.title||s.run||"Song"));
+ return remove;
+}
 function caption(s){const c=el("div","caption");c.append(el("strong","",s.title||s.run||"Song"),el("small","",[(s.quality==="mix"?"Rehearsal mix":s.quality==="draft"?"Draft":"Full"),s.seconds?clock(s.seconds):s.detail].filter(Boolean).join(" · ")));return c}
 function row(s){
  const wrap=el("div"),r=el("div","songrow"+(selection===s.path?" selected":""));r.append(el("div","tile",s.stage==="queued"?"☷":"♫"),caption(s));wrap.append(r);
@@ -122,9 +128,7 @@ function row(s){
  if(s.stage==="mixing")r.append(el("small","","Mixing recordings…"));
  if(s.stage==="ready"){
   const actions=el("div","song-actions");
-  const remove=button("Delete",()=>askToDelete(s),"song-delete");
-  remove.setAttribute("aria-label","Delete "+(s.title||s.run||"Song"));
-  actions.append(button("▷ Play",()=>playSong(s)),button("Open folder",()=>send("folder",{path:s.path})),remove);
+  actions.append(button("▷ Play",()=>playSong(s)),button("Open folder",()=>send("folder",{path:s.path})),deleteButton(s));
   if(s.quality==="draft"){
    const renderActions=el("div","song-render-actions");
    renderActions.append(button("Render full quality",()=>rerender(s)),more);
@@ -134,6 +138,7 @@ function row(s){
  }else{
   if(s.stage==="queued"&&s.quality!=="mix")r.append(button("Cancel",()=>send("cancel",{path:s.path})));
   if(s.stage==="stalled"){const quality=s.request?.artist_audition?"full":checked("quality");r.append(button("Synthesize "+quality,()=>rerender(s,quality)))}
+  if(unfinishedStages.includes(s.stage))r.append(deleteButton(s));
   r.append(more);
  }
  if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
@@ -147,7 +152,7 @@ function active(s){const a=el("article","active"),top=el("div","activeTop");top.
  ["Planning","Tokens","Synthesis","Render"].forEach((label,i)=>bar.append(el("div","stage "+(i<step?"past":i===step?"current":""),label)));
  const p=el("progress");p.max=1;if(s.fraction!=null)p.value=s.fraction;a.append(bar,el("small","",s.detail||s.stage),p);return a}
 function draw(){
- const all=[...songs.values()],ongoing=all.filter(s=>["planning","tokens","synth","decode"].includes(s.stage)),queued=all.filter(s=>s.stage==="queued"||s.stage==="mixing"),done=ready(),other=all.filter(s=>["failed","cancelled","stalled"].includes(s.stage));
+ const all=[...songs.values()],ongoing=all.filter(s=>["planning","tokens","synth","decode"].includes(s.stage)),queued=all.filter(s=>s.stage==="queued"||s.stage==="mixing"),done=ready(),other=all.filter(s=>unfinishedStages.includes(s.stage));
  $("activity").replaceChildren(...ongoing.map(active));$("queued").replaceChildren(...queued.map(row));$("completed").replaceChildren(...done.map(row));$("unfinished").replaceChildren(...other.map(row));
  $("otherGroup").hidden=!other.length;$("stopAll").hidden=!ongoing.length&&!queued.some(s=>s.quality!=="mix");
  $("queuedCount").textContent="("+queued.length+")";$("doneCount").textContent="("+done.length+")";if(!done.length)$("completed").append(el("p","hint","Finished songs appear here."));
@@ -163,6 +168,7 @@ function receive(m){
  case "stage":merge(m.path,{stage:m.stage,detail:m.detail,fraction:null});draw();if(m.stage==="ready")send("refresh");break;
  case "progress":merge(m.path,{fraction:m.fraction,detail:m.detail});draw();break;
  case "song":merge(m.path,m);break;
+ case "songRemoved":songs.delete(m.path);releasePlayback(m.path);if(visibleMenu===m.path)visibleMenu="";draw();send("refresh");break;
  case "failed":if(m.path)merge(m.path,{stage:"failed",detail:m.message});draw();log(m.message);break;
  case "disconnected":for(const s of songs.values())if(activeStages.includes(s.stage)){s.stage="failed";s.detail="Worker stopped"}draw();lastPhone="";break;
  case "error":if(pendingWriter){const r=pendingWriter;pendingWriter=null;submitRequest(r)}notice(m.message);log(m.message);break;

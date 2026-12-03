@@ -6,22 +6,36 @@ internal static class SongDeletion
 {
     internal static string CompletedFolder(string library, string folder)
     {
+        var fullPath = LibraryFolder(library, folder);
+        if (!IsCompleted(fullPath))
+            throw new InvalidOperationException("Choose a completed song from the library.");
+        return fullPath;
+    }
+
+    internal static bool IsCompleted(string folder) =>
+        File.Exists(Path.Combine(folder, "audio.flac")) && File.Exists(Path.Combine(folder, "result.json"));
+
+    internal static string LibraryFolder(string library, string folder)
+    {
         var fullPath = Path.GetFullPath(folder);
         var run = Path.GetDirectoryName(fullPath);
         if (run == null ||
             !string.Equals(Path.GetDirectoryName(run), library, StringComparison.OrdinalIgnoreCase) ||
             !Path.GetFileName(fullPath).StartsWith("song", StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(Path.Combine(fullPath, "audio.flac")) ||
-            !File.Exists(Path.Combine(fullPath, "result.json")) ||
-            IsReparsePoint(fullPath) || IsReparsePoint(run) || IsReparsePoint(library))
-            throw new InvalidOperationException("Choose a completed song from the library.");
+            IsReparsePoint(library) || IsReparsePoint(run) || IsReparsePoint(fullPath))
+            throw new InvalidOperationException("Choose a song from the library.");
         return fullPath;
     }
 
-    static bool IsReparsePoint(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    static bool IsReparsePoint(string path) =>
+        Path.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     internal static void RecycleSong(nint owner, string folder)
     {
+        if (!Directory.Exists(folder)) {
+            RemoveEmptyRun(folder);
+            return;
+        }
         const uint delete = 3;
         var operation = new ShellFileOperation {
             Owner = owner,

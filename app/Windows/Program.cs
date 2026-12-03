@@ -140,7 +140,9 @@ sealed partial class Studio : Form
         worker = Launch(Python, ["-u",Tool("yue2_worker")], WorkerEvent, exited: code => {
             if (worker is { HasExited:false }) return;
             connected=false; working.Clear(); pendingSubmits=0; transcribing=false;
-            Post(new { @event="disconnected", code }); State(); Scan();
+            Post(new { @event="disconnected", code });
+            foreach (var path in cancelling.Keys.ToArray()) FinishCancellation(path);
+            State(); Scan();
         });
         if (discovery is not {HasExited:false})
             discovery = Launch(Python, ["-u",Tool("discover_phone")], line => {
@@ -168,7 +170,12 @@ sealed partial class Studio : Form
                 pendingSubmits=Math.Max(0,pendingSubmits-1);
                 foreach(var song in msg["songs"]!.AsArray()) working.Add(song!["path"]!.GetValue<string>());
                 break;
-            case "stage" when S(msg,"stage") is "failed" or "cancelled" or "ready": working.Remove(S(msg,"path")); break;
+            case "stage" when S(msg,"stage") is "failed" or "cancelled" or "ready": {
+                var path = S(msg,"path");
+                working.Remove(path);
+                if (FinishCancellation(path)) return;
+                break;
+            }
             case "failed": pendingSubmits=Math.Max(0,pendingSubmits-1); break;
             case "transcribe" when S(msg,"stage") is "done" or "cancelled" or "failed": transcribing=false; break;
             case "log" when S(msg,"message").Contains(" · BF16 original weights"):
@@ -201,7 +208,7 @@ sealed partial class Studio : Form
         foreach(var run in Directory.EnumerateDirectories(Library).OrderDescending()) {
             foreach(var dir in Directory.EnumerateDirectories(run,"song*").Order()) {
                 string path=Path.Combine(dir,"audio.flac");
-                var ready=File.Exists(path) && File.Exists(Path.Combine(dir,"result.json"));
+                var ready=SongDeletion.IsCompleted(dir);
                 if (!ready && !(File.Exists(Path.Combine(dir,"semantic.npy")) && File.Exists(Path.Combine(dir,"plan_manifest.json")))) continue;
                 var result=ReadJson(dir,ready?"result.json":"tokens.json");
                 var req=ReadJson(dir,"request.json");

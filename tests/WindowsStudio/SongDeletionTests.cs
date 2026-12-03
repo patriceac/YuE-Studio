@@ -26,6 +26,23 @@ public sealed class SongDeletionTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AcceptsUnfinishedVariationWithOrWithoutSavedFiles(bool hasTokens)
+    {
+        var library = Directory.CreateDirectory(Path.Combine(fixture, "songs")).FullName;
+        var folder = Path.Combine(library, "run", "song1");
+        if (hasTokens) {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "semantic.npy"), "");
+        }
+
+        Assert.Equal(folder, SongDeletion.LibraryFolder(library, folder));
+        Assert.False(SongDeletion.IsCompleted(folder));
+        if (!hasTokens) SongDeletion.RecycleSong(0, folder);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

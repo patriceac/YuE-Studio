@@ -6,6 +6,8 @@ namespace YuEStudio;
 
 sealed partial class Studio
 {
+    readonly Dictionary<string,bool> cancelling = new(StringComparer.OrdinalIgnoreCase);
+
     async Task Command(JsonObject msg)
     {
         var cmd=S(msg,"cmd");
@@ -43,8 +45,19 @@ sealed partial class Studio
                     Post(new { @event="guidanceNotice", message="YuE will interpret the cast and directions as a prompt. Layered takes use timed cues and recorded voices." });
                 Send(msg); pendingSubmits++; break;
             case "render":
-                SongDir(S(msg,"path")); Send(msg); pendingSubmits++; break;
-            case "cancel": SongDir(S(msg,"path")); Send(msg); break;
+                var renderPath = Path.GetFullPath(S(msg,"path"));
+                SongDir(renderPath);
+                if (working.Contains(renderPath)) throw new InvalidOperationException("This song is already in the queue.");
+                Send(msg); pendingSubmits++; break;
+            case "cancel": {
+                var path = Path.GetFullPath(S(msg,"path"));
+                if (!working.Contains(path) || cancelling.ContainsKey(path)) break;
+                var folder = SongDeletion.LibraryFolder(Library, SongDir(path));
+                var keepSavedRender = SongDeletion.IsCompleted(folder) || File.Exists(Path.Combine(folder,"draft.flac"));
+                Send(msg);
+                cancelling.Add(path,keepSavedRender);
+                break;
+            }
             case "stop": Send(msg); break;
             case "remote":
                 var name=S(msg,"name");
@@ -88,10 +101,21 @@ sealed partial class Studio
         var fullPath = Path.GetFullPath(path);
         if (pendingSubmits > 0 || working.Contains(fullPath))
             throw new InvalidOperationException("Wait for the current queue update or render to finish, then try again.");
-        try {
-            var folder = SongDeletion.CompletedFolder(Library, SongDir(fullPath));
-            SongDeletion.RecycleSong(Handle, folder);
-        } finally { Scan(); }
+        RemoveSong(fullPath);
+    }
+
+    void RemoveSong(string path, bool keepSavedRender = false)
+    {
+        if (!keepSavedRender)
+            SongDeletion.RecycleSong(Handle, SongDeletion.LibraryFolder(Library, SongDir(path)));
+        Post(new { @event="songRemoved", path });
+    }
+
+    bool FinishCancellation(string path)
+    {
+        if (!cancelling.Remove(path,out var keepSavedRender)) return false;
+        try { RemoveSong(path, keepSavedRender); return true; }
+        catch (Exception ex) { Post(new { @event="error", message=ex.Message }); return false; }
     }
 
     void Pick(string file,bool hum)
