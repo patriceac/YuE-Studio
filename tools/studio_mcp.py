@@ -33,6 +33,12 @@ track = schema({"name": string("Unique performer or backing track"), "path": str
 
 artist = {"artist": string("Artist ID or exact name")}
 version = {"version": string("Saved voice version ID")}
+source = {"source":string("Optional completed take audio.flac. Omit for the open draft.")}
+assignment = schema({
+    "start":{"type":"integer","minimum":0,"description":"First word index, inclusive."},
+    "end":{"type":"integer","minimum":1,"description":"Word index after the selection."},
+    "artists":{"type":"array","uniqueItems":True,"items":artist["artist"],"description":"Exact singers for this range. Empty means no vocals."},
+}, ["start","end","artists"])
 
 TOOLS = {
     "studio_artists": ("List the local artist library, groups, portraits and saved voice versions.", schema({})),
@@ -66,6 +72,19 @@ TOOLS = {
     "studio_play_voice": ("Play the saved audition sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
+    "studio_set_song": ("Open a song in the Lyrics editor. Enter lyrics as they should be sung.",
+                        schema({"title":sheet["title"], "style":sheet["style"], "lyrics":string("Plain lyrics with optional [Verse] headings."),
+                                "abc":string("Optional complete ABC score")}, ["title","style","lyrics"])),
+    "studio_open_take": ("Reuse a completed take in Compose, including its exact lyric ranges and voices.",
+                         schema({"path":string("Library audio.flac")}, ["path"])),
+    "studio_voice_slices": ("List singer assignments and exact zero-based word indexes. Read this before assigning a slice.",
+                            schema(source)),
+    "studio_assign_voices": ("Set the exact singers for selected word ranges from studio_voice_slices. "
+                             "When a source take is supplied, creates a new mix from the same recordings. "
+                             "For a draft it changes the checkboxes in Compose.",
+                             schema({**source, "title":sheet["title"], "lyrics":string("Exact lyrics returned by studio_voice_slices."),
+                                     "assignments":{"type":"array","minItems":1,"description":"Sorted, non-overlapping lyric ranges.",
+                                                    "items":assignment}}, ["lyrics","assignments"])),
     "studio_guidance": ("Inspect sung words, named artists and scoped directions in the open composition or supplied text.",
                         schema({"sheet": string("Optional lyrics or rehearsal sheet to inspect without editing Compose")})),
     "studio_apply_sheet": ("Apply the open composition's vocal cues to a new mix of a saved layered take. "
@@ -74,7 +93,7 @@ TOOLS = {
                            schema({"source":string("Original layered take audio.flac"),"sheet":sheet["sheet"],"title":sheet["title"]}, ["source"])),
     "studio_set_sheet": ("Open or revise the rehearsal sheet in Compose.", schema({**sheet, "abc": string("Optional complete ABC score"),
                                                                                    "instrumental": {"type":"boolean"}}, sheet)),
-    "studio_generate": ("Queue the open composition. Named artist parts use their saved voices on separate timed tracks over a YuE backing.",
+    "studio_generate": ("Queue the open composition. Assign voices uses saved vocal recordings or renders the selected artist parts over a YuE backing.",
                         schema({"quality": {"enum": ["draft", "full"]}})),
     "studio_play": ("Play a completed take in the desktop app.", schema({"path": string("Library audio.flac")}, ["path"])),
     "studio_pause": ("Pause the Studio player.", schema({})),
@@ -106,7 +125,7 @@ def studio_call(name, args):
             break
         except OSError as error:
             if time.monotonic() >= deadline:
-                raise RuntimeError("Open YuE Studio with rehearsal control and retry.") from error
+                raise RuntimeError("Open YuE Studio and retry.") from error
             if getattr(error, "winerror", None) == 231:
                 ctypes.windll.kernel32.WaitNamedPipeW(PIPE, 200)
             else:
@@ -130,7 +149,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.11.3"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.12.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

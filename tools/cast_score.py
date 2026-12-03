@@ -4,10 +4,9 @@ import random
 import re
 from pathlib import Path
 
-from rehearsal_cues import compile_mix, key
+from voice_assignments import WORD, compile_assignments
 
 
-WORD = re.compile(r"[^\W_]+(?:[’'-][^\W_]+)*", re.UNICODE)
 CHORDS = {"G": (55, 59, 62), "D": (50, 54, 57), "Em": (52, 55, 59), "C": (48, 52, 55),
           "Am": (57, 60, 64), "F": (53, 57, 60)}
 ABC_HEADER = ('V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n'
@@ -60,9 +59,8 @@ def backing_score(bars, sections, tempo, meter, ticks, rng):
     return "\n".join(lines)+"\n"
 
 
-def generated_score(lyrics, guidance, style, seed):
-    directions = " ".join(c["instruction"] for c in guidance["cues"])
-    music = style + " " + directions
+def generated_score(lyrics, style, seed):
+    music = style
     bpm = re.search(r"\b(\d+(?:[.,]\d+)?)\s*bpm\b", music, re.I)
     tempo = round(float(bpm[1].replace(",", "."))) if bpm else 100
     meter = re.search(r"\b(\d+)/(2|4|8|16)\b", music)
@@ -72,10 +70,6 @@ def generated_score(lyrics, guidance, style, seed):
     if not 30 <= tempo <= 300 or not 4 <= ticks <= 64:
         raise ValueError("Choose a tempo of 30–300 BPM and a playable meter for the cast score.")
     tick = 60 / tempo / 4
-    downbeats = [c for c in guidance["cues"] if c.get("at") and
-                 c["action"]=="direction" and re.search(r"premier temps|downbeat", c["instruction"], re.I)]
-    dance = re.search(r"\b(\d+|huit|eight)\s+(?:mesures|bars)\b", directions, re.I)
-    break_bars = (int(dance[1]) if dance[1].isdigit() else 8) if dance else 4
     rng = random.Random(seed)
     progression = rng.choice((("G","D","Em","C"), ("C","Am","F","G"), ("G","Em","C","D")))
     if re.search(r"\b(?:minor|mineur)\b", style, re.I):
@@ -85,30 +79,11 @@ def generated_score(lyrics, guidance, style, seed):
         if section != last_section:
             sections[cursor//ticks] = last_section = section
         if not words:
-            cursor += break_bars * ticks
+            cursor += 4 * ticks
             continue
-        bar_count = 1 if section.lower()=="verse" and re.search(r"phrase par mesure|line per bar", directions, re.I) else 2
-        span = max(bar_count, math.ceil(len(words)/(ticks/2))) * ticks
-        start, stop = cursor, cursor + span
-        phrase = [key(w) for w in words]
-        stress = next((i for c in downbeats for i in range(len(words))
-                       if phrase[i:i+len(WORD.findall(c["at"]))] == [key(w) for w in WORD.findall(c["at"])]), None)
-        if stress is not None and 0 < stress < len(words):
-            # Leave space for the anacrusis in the preceding phrase. The marked word lands on the bar.
-            pickup = max(stress, ticks//2)
-            if phrases and phrases[-1][2]==cursor:
-                before = phrases[-1]
-                if before[2]-before[1]-pickup < len(before[0]):
-                    cursor += ticks
-                else:
-                    before[2] -= pickup
-            elif cursor < pickup:
-                cursor = math.ceil(pickup/ticks)*ticks
-            start = cursor-pickup
-            phrases.append([words[:stress], start, cursor, word_language(words,style)])
-            words, start, stop = words[stress:], cursor, cursor+max(ticks, math.ceil((len(words)-stress)*2/ticks)*ticks)
-        phrases.append([words, start, stop, word_language(words,style)])
-        cursor = stop
+        span = max(2, math.ceil(len(words)/(ticks/2))) * ticks
+        phrases.append([words, cursor, cursor+span, word_language(words,style)])
+        cursor += span
     if not phrases:
         raise ValueError("Enter words for the named artists to sing.")
     bars = [progression[i % len(progression)] for i in range(math.ceil(cursor/ticks))]
@@ -164,20 +139,15 @@ def supplied_score(lyrics, abc, style):
 
 
 def arrange(req, seed, abc=None):
-    guidance, lyrics = req["guidance"], req["lyrics"]
-    style = req["sheet_style"]
+    lyrics, style = req["lyrics"], req["style"]
     melody, score, duration, bpm, meter = (supplied_score(lyrics, abc, style) if abc else
-                                           generated_score(lyrics, guidance, style, seed))
+                                           generated_score(lyrics, style, seed))
     if duration > min(360, req.get("max_tokens",9000)/25) + .001:
-        raise ValueError("The cast score exceeds the selected maximum song length. Increase it in Settings or shorten the sheet.")
-    low = {name for cue in guidance["cues"] if cue["low"] for name in cue["artists"]}
+        raise ValueError("The cast score exceeds the selected maximum song length. Increase it in Settings or shorten the lyrics.")
     voices = req["cast_voices"]
-    lead_shift = -12 if voices[0].get("voice_type")=="male" else 0
     tracks = []
     for i, voice in enumerate(voices):
         shift = -12 if voice.get("voice_type")=="male" else 0
-        if voice["name"] in low and i:
-            shift = min(shift,lead_shift-5)
         pan = 0 if i==0 else (.32 if i%2 else -.32)
         notes = [dict(n,midi=max(24,min(96,n["midi"]+shift))) for n in melody]
         track = dict(voice, notes=notes, gain=.28 if not i else .42/(len(voices)-1), pan=pan)
@@ -185,9 +155,9 @@ def arrange(req, seed, abc=None):
             track["reference_file"] = Path(reference).name
         tracks.append(track)
     timing_style = f"{bpm} BPM, {meter}. {style}"
-    compiled = {"lyrics":lyrics, **guidance}
-    # Resolve before queueing: an unplaceable entry must never silently become a stereo generation.
-    compile_mix(compiled, {"Bar 1":0}, tracks, timing_style)
-    return score, {"tracks":tracks, "anchors":{"Bar 1":0}, "duration":duration, "guidance":compiled,
-                   "sheet":req.get("authored_lyrics") or req["rehearsal_sheet"], "style":timing_style,
+    timeline = {"starts":[note["start"] for note in melody], "duration":duration}
+    ranges = req["voice_assignments"]
+    compile_assignments(lyrics, ranges, timeline, tracks)
+    return score, {"tracks":tracks, "anchors":{"Bar 1":0}, "duration":duration, "voice_timeline":timeline,
+                   "lyrics":lyrics, "voice_assignments":ranges, "style":timing_style,
                    "title":req.get("title") or "Song"}

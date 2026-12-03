@@ -63,9 +63,12 @@ def render_cast(song, result_song):
                     raise ValueError(errors.read().strip() or "The vocal tracks could not be rendered.")
         prepared = work / "mix" / "song1"
         result_song.audio, _ = sf.read(prepared/"audio.flac", dtype="float32", always_2d=True)
-        report = json.loads((prepared/"request.json").read_text(encoding="utf-8"))["guidance"]
+        receipt = json.loads((prepared/"request.json").read_text(encoding="utf-8"))
         meta = dict(song.sheet_metadata)
-        meta["guidance"] = dict(meta["guidance"], **report, mode="layered")
+        if "guidance" in receipt:
+            meta["guidance"] = dict(meta["guidance"], **receipt["guidance"], mode="layered")
+        else:
+            meta.update(receipt)
         # The native plan still describes the backing. Reuse restores the user's own input/score.
         meta.update(song.compose_request)
         result_song.request_identity = identity({"backing":result_song.request_identity, "score":score})

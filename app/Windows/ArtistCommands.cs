@@ -166,14 +166,14 @@ sealed partial class Studio
     void BindCompositionCast(JsonObject request)
     {
         request.Remove("cast_voices");
-        if (request["instrumental"]?.GetValue<bool>()==true || request["guidance"] is not JsonObject guidance ||
-            guidance["cues"] is not JsonArray cues) return;
+        if (request["voice_assignments"] is not JsonArray ranges) return;
+        if (request["instrumental"]?.GetValue<bool>()==true)
+            throw new ArgumentException("Turn off Assign voices to queue an instrumental take.");
         var cast=new JsonArray();
         var labels=new List<string>();
-        var names=cues.OfType<JsonObject>().Where(c=>S(c,"action") is "set" or "join" or "soft")
-            .SelectMany(c=>c["artists"]!.AsArray()).Select(n=>n!.GetValue<string>()).Distinct();
-        foreach (var name in names) {
-            var artist=Artists.Find(name);
+        foreach (var id in VoiceArtistIds(ranges)) {
+            var artist=Artists.Find(id);
+            if (artist.Kind!="artist") throw new ArgumentException($"Choose individual singers for {artist.Name}.");
             var voice=Artists.CompositionVoice(artist);
             var track=new JsonObject();
             BindVoice(track,artist,voice);
@@ -182,11 +182,14 @@ sealed partial class Studio
             cast.Add(track);
             labels.Add(artist.Name+" · "+voice.Label);
         }
-        if (cast.Count==0) return;
+        if (cast.Count==0) throw new ArgumentException("Choose a singer for at least one slice.");
         if (cast.Any(t=>t!["singing_reference"]!=null) && !File.Exists(Path.Combine(root,"singing-converter.json")))
             throw new InvalidOperationException("Set up the local singing converter to use these artist recordings.");
         request["cast_voices"]=cast;
-        guidance["mode"]="layered";
         Post(new { @event="guidanceNotice", message="Singing this take: "+string.Join(", ",labels) });
     }
+
+    static IEnumerable<string> VoiceArtistIds(JsonArray ranges) =>
+        ranges.SelectMany(n=>n?["artists"] is JsonArray singers ? singers : throw new ArgumentException("Choose singers for every lyric slice."))
+              .Select(n=>n?.GetValue<string>() ?? throw new ArgumentException("Choose a saved artist.")).Distinct();
 }

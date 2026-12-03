@@ -10,6 +10,7 @@ import tempfile
 import numpy as np
 import soundfile as sf
 from rehearsal_cues import apply_levels, compile_mix, cue_time, sung_words
+from voice_assignments import compile_assignments
 
 
 def render_take(library, run, request):
@@ -20,6 +21,10 @@ def render_take(library, run, request):
     parent = request.get("source")
     timing_style = request.get("style", "")
     guidance = request.get("guidance")
+    ranges = request.get("voice_assignments")
+    timeline = request.get("voice_timeline")
+    lyrics = request.get("lyrics")
+    voice_report = None
     automation, report = {}, None
     silences = []
     if parent:
@@ -32,7 +37,11 @@ def render_take(library, run, request):
         timing_style = request.get("style", metadata.get("timing_style", previous.get("sheet_style", "")))
         request = {"style": previous.get("sheet_style", ""), **request}
         tracks = [dict(t, path=str(original.parent / t["path"])) for t in tracks]
-        if request.get("apply_sheet"):
+        if ranges is not None:
+            timeline = metadata.get("voice_timeline")
+            if timeline is None or lyrics != previous.get("lyrics"):
+                raise ValueError("Choose a take with the same scored lyrics and saved vocal tracks.")
+        elif request.get("apply_sheet"):
             if sung_words(request["source_lyrics"]) != sung_words(guidance["lyrics"]):
                 raise ValueError("The sung words changed. Supply recordings or scored notes for the new lyrics.")
         else:
@@ -63,12 +72,14 @@ def render_take(library, run, request):
         raise ValueError("Supply 1 to 32 aligned recordings.")
     if not isinstance(anchors, dict) or any(not k.strip() or not math.isfinite(v) or v < 0 for k, v in anchors.items()):
         raise ValueError("Anchors must be named, finite positions in seconds.")
-    if not request["sheet"].strip() or not request["title"].strip():
-        raise ValueError("Give the take a title and rehearsal sheet.")
+    if not request["title"].strip() or not (lyrics if ranges is not None else request.get("sheet", "")):
+        raise ValueError("Give the take a title and lyrics.")
     names = [track["name"].strip() for track in tracks]
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("Each track needs a distinct name.")
-    if guidance:
+    if ranges is not None:
+        automation, voice_report = compile_assignments(lyrics, ranges, timeline, tracks)
+    elif guidance:
         automation, report = compile_mix(guidance, anchors, tracks, timing_style)
         silences = [[cue["seconds"],cue["end"]] for cue in report["applied"] if cue["action"]=="silence"]
         for track in tracks:
@@ -115,6 +126,8 @@ def render_take(library, run, request):
                     raise ValueError("Use mono or stereo sources at 8–192 kHz.")
                 if not sources:
                     rate, frames = audio.samplerate, len(audio)
+                    if timeline and abs(round(timeline["duration"]*rate)-frames)>1:
+                        raise ValueError("The saved word boundaries do not match the backing timeline.")
                 if (audio.samplerate, len(audio)) != (rate, frames) or not frames:
                     raise ValueError("Align all recordings to the same start, length and sample rate.")
                 if any(position >= frames / rate for position in anchors.values()):
@@ -163,9 +176,16 @@ def render_take(library, run, request):
         def save(name, value):
             (folder / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
         save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation,
-                             "silences":silences, "timing_style":timing_style})
-        save("request.json", {"rehearsal_sheet": request["sheet"], "sheet_style": request.get("style", ""),
-                              **({"guidance":report} if report else {})})
+                             "silences":silences, "timing_style":timing_style,
+                             **({"voice_timeline":timeline} if voice_report else {})})
+        if voice_report:
+            write_request = {**(previous if parent else {}), "lyrics":lyrics, "voice_assignments":ranges,
+                             "voice_ranges":voice_report,
+                             "voice_versions":[t["artist_voice"] for t in stored if t.get("artist_voice")]}
+        else:
+            write_request = {"rehearsal_sheet":request["sheet"], "sheet_style":request.get("style", ""),
+                             **({"guidance":report} if report else {})}
+        save("request.json", write_request)
         save("result.json", {"title": request["title"], "quality": "mix", "audio_seconds": frames / rate})
         target.mkdir()
         try:
@@ -175,7 +195,7 @@ def render_take(library, run, request):
             raise
     return {"path": str(target / "song1" / "audio.flac"), "frames": frames, "sample_rate": rate,
             "anchors": anchors, "tracks": [{k: v for k, v in t.items() if k != "guide"} for t in stored],
-            **({"guidance":report} if report else {})}
+            **({"guidance":report} if report else {}), **({"voice_ranges":voice_report} if voice_report else {})}
 
 
 if __name__ == "__main__":

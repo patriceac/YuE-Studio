@@ -21,20 +21,27 @@ for(let n=1;n<=8;n++)$("batch").add(new Option(n,n));
 const defaults={style:"English, warm piano pop, expressive female voice, acoustic piano, rounded bass and light drums, 88 BPM",
 lyrics:"[Verse]\nCity fades, the night grows wide\nSilent hills in silver light\nA long road, a colder sky\nStill it pulls me on tonight\n\n[Chorus]\nNorthern lights, across the sky\nDancing colors, you and I\nFar from noise, the world feels right\nUnder the northern lights",batch:"1",cot:"full",length:"120",seed:"831001"};
 let saved={};try{saved=JSON.parse(localStorage.getItem("compose")||"{}")}catch{}
-let castBasis=saved.castBasis||"";
-const fields=["style","lyrics","batch","cot","length","seed","title","abc","theme","sheet"];
+let castBasis=saved.voiceBasis||"", legacySheet=saved.sheet||"";
+const fields=["style","lyrics","batch","cot","length","seed","title","abc","theme"];
 for(const key of fields)$(key).value=saved[key]??defaults[key]??"";
+if(saved.inputMode==="sheet"&&legacySheet)$("lyrics").value=parseRehearsalSheet(legacySheet).lyrics;
 $("instrumental").checked=!!saved.instrumental;$("abcOpen").checked=!!saved.abcOpen;
 choose("quality",saved.quality||"draft");choose("seedMode",saved.seedMode||"random");autoTitle=saved.autoTitle||"";
-choose("inputMode",saved.inputMode||"lyrics");
-function showInputMode(){const sheet=checked("inputMode")==="sheet";$("lyrics").hidden=sheet;$("sheet").hidden=!sheet;$("writeBtn").hidden=sheet}
-document.querySelectorAll('input[name="inputMode"]').forEach(input=>input.onchange=showInputMode);showInputMode();
-function persist(){const d=Object.fromEntries(fields.map(k=>[k,$(k).value]));Object.assign(d,{castBasis,instrumental:$("instrumental").checked,abcOpen:$("abcOpen").checked,inputMode:checked("inputMode"),quality:checked("quality"),seedMode:checked("seedMode"),autoTitle});localStorage.setItem("compose",JSON.stringify(d));$("seed").disabled=d.seedMode==="random";$("batchtext").textContent="Generate "+d.batch+" variation"+(d.batch==="1"?"":"s")}
+$("assignVoices").checked=!!saved.assignVoices&&!$("instrumental").checked;
+let voiceLyrics=lyricText($("lyrics").value), voiceRanges=saved.voiceRanges??emptyVoiceRanges(lyricLines(voiceLyrics)), voiceSelection=saved.voiceSelection||null;
+function persist(){
+ const d=Object.fromEntries(fields.map(k=>[k,$(k).value]));
+ Object.assign(d,{voiceBasis:castBasis,voiceRanges,voiceSelection,sheet:legacySheet,assignVoices:$("assignVoices").checked,
+  instrumental:$("instrumental").checked,abcOpen:$("abcOpen").checked,quality:checked("quality"),seedMode:checked("seedMode"),autoTitle});
+ localStorage.setItem("compose",JSON.stringify(d));
+ $("seed").disabled=d.seedMode==="random";
+ $("batchtext").textContent="Generate "+d.batch+" variation"+(d.batch==="1"?"":"s");
+}
 document.addEventListener("input",persist);persist();
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 click("settingsBtn",()=>show("settings"));click("scoreToggle",()=>{const hidden=$("scorebox").hidden;$("scorebox").hidden=!hidden;$("scoreToggle").setAttribute("aria-expanded",hidden)});
 function updateState(m){
- state=m;$("hardware").textContent=m.gpu+"　·　BF16　·　Local";$("modelPath").textContent=m.models;
+ state=m;$("hardware").textContent=m.gpu+" · BF16 · Local";$("modelPath").textContent=m.models;
  $("installRuntime").textContent=m.runtime?"Verify / repair runtime":"Install runtime & models";
  $("installSheet").textContent=m.sheetsage?"Verify transcription":"Install transcription";
  $("installWriter").textContent=m.writer?"Verify local writer":"Install local writer";
@@ -46,44 +53,45 @@ function updateState(m){
  p.value=(m.phones||[]).some(ph=>ph.name===speakerName)?speakerName:"";
  if(m.connected && p.value!==lastPhone){lastPhone=p.value;send("remote",{name:lastPhone})}
  if(!m.runtime && !m.installing)show("settings");
+ if(!$("voiceEditor").hidden)renderVoiceEditor();
 }
 listen("phone","change",()=>{speakerName=$("phone").value;localStorage.setItem("phone",speakerName);lastPhone=speakerName;send("remote",{name:speakerName})});speakerName=localStorage.getItem("phone")||"";
 click("chooseModels",()=>send("models"));click("openLib",()=>send("folder"));click("restart",()=>send("restart"));
 for(const [id,component] of [["installRuntime","runtime"],["installSheet","sheetsage"],["installWriter","writer"]])click(id,()=>{send("setup",{component});$("setupStatus").textContent="Setting up "+component+"…"});
 click("cancelSetup",()=>send("cancelSetup"));click("clearLog",()=>{logs=[];$("log").textContent=""});click("copyLog",()=>navigator.clipboard.writeText(logs.join("\n")));
 function formRequest(){
- const title=$("title").value.trim();
- const sheet=checked("inputMode")==="sheet"?$("sheet").value:null;
- const source=sheet??$("lyrics").value;
- const parsed=parseRehearsalSheet(source,state.cast);
- const request={title,style:[ $("style").value, parsed.directions ].filter(Boolean).join("\n"),lyrics:parsed.lyrics,
- ...(sheet!==null?{rehearsal_sheet:sheet,sheet_style:$("style").value}:{}),
- ...(parsed.annotated?{authored_lyrics:source,sheet_style:$("style").value,guidance:{cast:parsed.cast,cues:parsed.cues,mode:"prompt"}}:{}),
+ updateVoiceLyrics();
+ const request={title:$("title").value.trim(),style:$("style").value.trim(),lyrics:voiceLyrics,
+ ...($("assignVoices").checked?{voice_assignments:voiceRanges}:{}),
  cot:$("cot").value,seed:Number($("seed").value),
  random_seed:checked("seedMode")==="random",batch:Number($("batch").value),max_tokens:Number($("length").value)*25,
  abc:$("abc").value,abc_open:$("abcOpen").checked,quality:checked("quality"),engines:$("phone").value?"gpu+ane":"gpu",instrumental:$("instrumental").checked};
  const take=songs.get(castBasis);
- if(take?.stage==="ready" && isCueRevision(request,take,state.cast))request.cue_source=take.path;
+ if(take?.stage==="ready"&&voiceRevision(take,request))request.voice_source=take.path;
  return request;
 }
 
 function reuseSong(s){
  const v=s.request;
  $("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";
- choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();
- if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";
- castBasis=s.quality==="mix"||v.guidance?.mode==="layered"?s.path:"";
+ legacySheet=v.rehearsal_sheet||"";
+ $("lyrics").value=(legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:v.lyrics)||"";
+ $("assignVoices").checked=Array.isArray(v.voice_assignments);
+ resetVoiceEditor($("lyrics").value,v.voice_assignments);
+ castBasis=$("assignVoices").checked&&s.stage==="ready"?s.path:"";
+ $("instrumental").checked=false;
  $("abc").value=castBasis?(v.abc||""):(s.score||v.abc||"");$("abcOpen").checked=!!v.abc_open;
  if(v.cot)$("cot").value=v.cot;
  if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}
  if(castBasis){
   $("batch").value="1";if(s.quality!=="mix")choose("quality",s.quality);
-  notice("Edit a vocal cue and add to queue to keep this performance.");
+  notice("Change who sings a slice and add to queue to reuse this performance.");
  }
- persist();visibleMenu="";draw();
+ showVoiceEditor();persist();visibleMenu="";draw();
 }
 function submitRequest(r){if(!r.title || r.title===autoTitle){const first=r.lyrics.split("\n").find(x=>x.trim()&&!x.trim().startsWith("["));autoTitle=words((r.instrumental?"":first)||r.style,5);r.title=autoTitle;$("title").value=autoTitle}persist();send("generate",r)}
 listen("form","submit",e=>{e.preventDefault();if(!state.runtime){show("settings");return}if(!state.connected){notice("Connecting to the worker");send("restart");return}const r=formRequest();if(!r.lyrics.split("\n").some(line=>line.trim()&&!/^\[.*\]$/.test(line.trim()))&&!r.instrumental){notice("Enter lyrics or choose Instrumental");return}
+ const problem=voiceProblem(r);if(problem){notice(problem);return}
  if(state.writer && (!r.title||r.title===autoTitle) && ![...songs.values()].some(s=>activeStages.includes(s.stage))&&!pendingWriter){pendingWriter=r;send("assist",{action:"title",style:r.style,lyrics:r.instrumental?"":r.lyrics});return}submitRequest(r)});
 click("stopAll",()=>send("stop",{songs_only:true}));
 function requireComponent(component){if(state[component])return true;show("settings");$("setupStatus").textContent=component==="writer"?"Install the optional local BF16 writing model to write lyrics.":"Install transcription to use SheetSage2.";return false}
@@ -136,22 +144,24 @@ function askToDelete(s){
  };
  show("deleteSong");
 }
-function deleteButton(s){
- const remove=button("Delete",()=>askToDelete(s),"song-delete");
+function deleteButton(s,cls="song-secondary"){
+ const remove=button("Delete",()=>askToDelete(s),"song-delete "+cls);
  remove.setAttribute("aria-label","Delete "+(s.title||s.run||"Song"));
  return remove;
 }
-function caption(s){const c=el("div","caption");c.append(el("strong","",s.title||s.run||"Song"),el("small","",[(s.quality==="mix"?"Rehearsal mix":s.quality==="draft"?"Draft":"Full"),s.seconds?clock(s.seconds):s.detail].filter(Boolean).join(" · ")));return c}
+function caption(s){const c=el("div","caption");c.append(el("strong","",s.title||s.run||"Song"),el("small","",[(s.quality==="mix"?"Mix":s.quality==="draft"?"Draft":"Full"),s.seconds?clock(s.seconds):s.detail].filter(Boolean).join(" · ")));return c}
 function row(s){
  const wrap=el("div"),r=el("div","songrow"+(selection===s.path?" selected":""));r.append(el("div","tile",s.stage==="queued"?"☷":"♫"),caption(s));wrap.append(r);
- const more=button("⋯",()=>{visibleMenu=visibleMenu===s.path?"":s.path;draw()});
+ const more=button("⋯",()=>{visibleMenu=visibleMenu===s.path?"":s.path;draw()},"song-more");
+ more.setAttribute("aria-label","More actions for "+s.title);
  if(s.stage==="mixing")r.append(el("small","","Mixing recordings…"));
  if(s.stage==="ready"){
   const actions=el("div","song-actions");
-  actions.append(button("▷ Play",()=>playSong(s)),button("Open folder",()=>send("folder",{path:s.path})),deleteButton(s));
+  const play=button("▶",()=>playSong(s),"song-play");play.setAttribute("aria-label","Play "+s.title);
+  actions.append(play,button("Open folder",()=>send("folder",{path:s.path}),"song-secondary"),deleteButton(s));
   if(s.quality==="draft"){
    const renderActions=el("div","song-render-actions");
-   renderActions.append(button("Render full quality",()=>rerender(s)),more);
+   renderActions.append(button("Render full quality",()=>rerender(s),"song-secondary"),more);
    actions.append(renderActions);
   }else actions.append(more);
   r.append(actions);
@@ -162,7 +172,9 @@ function row(s){
   r.append(more);
  }
  if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>reuseSong(s)));
- if(s.stage==="ready"&&(s.quality==="mix"||s.request?.guidance?.mode==="layered"))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
+ if(s.stage==="ready"&&(s.quality==="mix"||s.request?.voice_assignments||s.request?.guidance?.mode==="layered"))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
+ if(s.stage==="ready")m.append(button("Open folder",()=>send("folder",{path:s.path}),"voice-menu-action"),deleteButton(s,"voice-menu-action"));
+ if(s.stage==="ready"&&s.quality==="draft")m.append(button("Render full quality",()=>rerender(s),"voice-menu-action"));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
  if(s.stage==="ready"&&s.quality!=="mix")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
 }
@@ -198,7 +210,7 @@ function receive(m){
  case "download":$("setupStatus").textContent="Downloading models · "+(m.done/1e9).toFixed(2)+" / "+(m.total/1e9).toFixed(2)+" GB";break;
  case "setupDone":$("setupStatus").textContent=m.success?"Setup complete":"Setup stopped. See the activity log.";break;
  case "remote":$("phoneStatus").textContent=[m.name,m.detail||m.state].filter(Boolean).join(" · ");break;
- case "written":if(m.action==="title"&&pendingWriter){const r=pendingWriter;pendingWriter=null;r.title=words(m.text.split("\n")[0],8).slice(0,60);$("title").value=r.title;submitRequest(r);autoTitle=r.title;persist()}else if(m.action==="lyrics"){$("lyrics").value=m.text;persist()}break;
+ case "written":if(m.action==="title"&&pendingWriter){const r=pendingWriter;pendingWriter=null;r.title=words(m.text.split("\n")[0],8).slice(0,60);$("title").value=r.title;submitRequest(r);autoTitle=r.title;persist()}else if(m.action==="lyrics"){$("lyrics").value=m.text;updateVoiceLyrics();showVoiceEditor();persist()}break;
  case "abc":$("abc").value=m.text;$("scorebox").hidden=false;if($("cot").value==="off")$("cot").value="melody";persist();break;
  case "picked":source=m;$("sourceAudio").textContent=m.name;$("transStatus").textContent="";$("transScore").value="";$("continueHum").checked=m.hum;$("task").value=m.hum?"melody-vocal":"melody-full";$("startTrans").disabled=false;show("transcription");break;
  case "transcribe":if(source?.id!==m.id)break;$("transStatus").textContent=m.message||m.detail||m.stage;if(["failed","done","cancelled"].includes(m.stage)){transcriptionRunning=false;$("startTrans").disabled=false}if(m.abc)$("transScore").value=m.abc;break;
@@ -209,20 +221,53 @@ function controlStudio(action, args) {
  if(action==="status"){
   const describe=({path,title,stage,detail,quality})=>({path,title,stage,detail,quality});
   return {connected:!!state.connected,title:$("title").value,style:$("style").value,
-  input:checked("inputMode"),sheet:$("sheet").value,lyrics:$("lyrics").value,abc:$("abc").value,selection,playing:!audio.paused,
+  input:"lyrics",sheet:legacySheet,lyrics:$("lyrics").value,abc:$("abc").value,selection,playing:!audio.paused,
+  assignVoices:$("assignVoices").checked,
   takes:songTakes().map(describe),
   auditions:[...songs.values()].filter(auditionInfo).map(s=>({...describe(s),...auditionInfo(s)}))};
  }
- if(action==="set_sheet"){
+ if(action==="set_song"||action==="set_sheet"){
+  const sameSong=action==="set_song"&&args.title===$("title").value;
   if(args.title!==$("title").value){$("abc").value="";$("abcOpen").checked=false;$("instrumental").checked=false;$("cot").value="full"}
   if(args.abc!==undefined){$("abc").value=args.abc;$("abcOpen").checked=false;if(args.abc&&$("cot").value==="off")$("cot").value="full"}
   if(args.instrumental!==undefined)$("instrumental").checked=args.instrumental;
-  castBasis="";$("title").value=args.title;$("style").value=args.style;$("sheet").value=args.sheet;
-  choose("inputMode","sheet");showInputMode();autoTitle="";persist();return {title:args.title};
+  $("title").value=args.title;$("style").value=args.style;
+  legacySheet=action==="set_sheet"?args.sheet:"";
+  $("lyrics").value=legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:args.lyrics;
+  if(sameSong)updateVoiceLyrics();
+  else{castBasis="";$("assignVoices").checked=false;resetVoiceEditor($("lyrics").value);}
+  showVoiceEditor();autoTitle="";persist();return {title:args.title};
  }
  if(action==="request")return formRequest();
+ if(action==="voice_slices"){
+  updateVoiceLyrics();
+  const lyrics=lyricText(args.lyrics??voiceLyrics);
+  const lines=lyricLines(lyrics), ranges=args.ranges??(args.lyrics===undefined?voiceRanges:emptyVoiceRanges(lines));
+  return {lyrics,slices:voiceSlices(lines,ranges).map(({line,...slice})=>slice),
+   words:lines.flatMap(line=>[...line.text.matchAll(lyricWord)].map(word=>word[0])),
+   artists:voiceCatalog().map(({id,name,hasVoice,voiceLabel})=>({id,name,hasVoice,voiceLabel}))};
+ }
+ if(action==="assign_voices"){
+  updateVoiceLyrics();
+  const lyrics=lyricText(args.lyrics);
+  if(lyrics!==(args.sourceLyrics??voiceLyrics))
+   return {error:"The lyrics changed. Read the current lyric ranges again."};
+  const lines=lyricLines(lyrics), count=lines.at(-1)?.end||0;
+  try{
+   const ranges=changeVoiceRanges(args.ranges??voiceRanges,args.assignments,count);
+   if(args.sourceLyrics!==undefined)return {ranges};
+   voiceRanges=ranges;$("assignVoices").checked=true;$("instrumental").checked=false;
+   voiceSelection=args.assignments.at(-1)||voiceSelection;
+   editingVoiceLyrics=false;showVoiceEditor();persist();return {ranges};
+  }catch(error){return {error:error.message}}
+ }
+ if(action==="reuse_take"){
+  const take=songs.get(args.path);
+  if(!take?.request||take.stage!=="ready")return {error:"Choose a completed take."};
+  reuseSong(take);return {title:take.title};
+ }
  if(action==="guidance"){
-  return parseRehearsalSheet(args.sheet??$(checked("inputMode")).value,args.catalog??state.cast);
+  return parseRehearsalSheet(args.sheet??(legacySheet||$("lyrics").value),args.catalog??state.cast);
  }
  if(action==="open_artists"){
   show("artists");send("artists",args);return {selected:args.selected};

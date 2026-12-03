@@ -1,22 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><script defer src="rehearsal.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><link rel="stylesheet" href="artists.css"></head><body>
-<header><span id="hardware">Local studio</span><button type="button" class="accent small" id="artistsBtn">Artists</button><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice-editor.css"><script defer src="rehearsal.js"></script><script defer src="voice-ranges.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><script defer src="voice-editor.js"></script><link rel="stylesheet" href="artists.css"></head><body>
+<header><strong class="studio-name">YuE Studio</strong><span id="hardware">Local studio</span><button type="button" class="accent small" id="artistsBtn">Artists</button><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
 <main><section class="pane compose"><h1>Compose</h1><form id="form">
+<div class="compose-fields">
 <label class="line"><b>Title</b><input id="title" placeholder="Choose from lyrics" maxlength="120"></label>
 <label class="line"><b>Style</b><input id="style" list="styles" required><datalist id="styles"><option>Atmospheric pop, warm female vocal, driving drums</option><option>Acoustic folk, intimate lead vocal and fingerpicked guitar</option></datalist></label>
-<div class="lyrichead"><div class="seg" aria-label="Song input"><label><input type="radio" name="inputMode" value="lyrics" checked>Lyrics</label><label><input type="radio" name="inputMode" value="sheet">Rehearsal sheet</label></div><button type="button" class="accent small" id="writeBtn"><i>&#xE70F;</i> Write lyrics</button></div>
+</div>
+<div class="lyrichead">
+ <label for="lyrics" id="lyricsLabel">Lyrics</label>
+ <button type="button" id="editVoiceLyrics" title="Edit lyrics" aria-label="Edit lyrics" hidden>Lyrics</button>
+ <div class="lyric-tools">
+  <button type="button" class="accent small" id="writeBtn"><i>&#xE70F;</i> Write lyrics</button>
+  <label class="voice-switch"><input id="assignVoices" type="checkbox" class="switch"> Assign voices</label>
+ </div>
+</div>
 <textarea id="lyrics" aria-label="Lyrics" spellcheck="false" placeholder="[Verse]"></textarea>
-<textarea id="sheet" aria-label="Rehearsal sheet" spellcheck="false" placeholder="## Verse&#10;&gt; Who sings, and how&#10;Words to sing" hidden></textarea>
-<div class="scorebar"><button type="button" id="scoreToggle" aria-expanded="false">›　♫　 ABC score <small>(optional)</small></button><span class="space"></span><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
-<div id="scorebox" hidden><label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label></div>
-<div class="line"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Instrumental (no lyrics, music only)</label></div>
-<div class="line"><b>Quality</b><div class="seg"><label><input type="radio" name="quality" value="draft" checked>Draft (fast)</label><label><input type="radio" name="quality" value="full">Full (high quality)</label></div></div>
-<div class="line"><label for="batch"><b>Variations</b></label><div><select id="batch"></select> <small id="batchtext"></small></div></div>
-<div class="line"><b>Seed</b><div class="seed"><label><input type="radio" name="seedMode" value="random" checked> Random</label><label><input type="radio" name="seedMode" value="fixed"> Fixed</label><input type="number" id="seed" min="0" max="2147483647" value="831001"></div></div>
-<button class="submit" id="generate" type="submit">＋　Add to queue</button>
+<div id="voiceEditor" hidden>
+ <div id="voiceTable" class="voice-table" aria-label="Lyric slices and voices"></div>
+ <div id="voicePicker" class="voice-picker" hidden>
+  <div class="voice-selection"><strong id="voiceSelection"></strong><div class="voice-picker-actions">
+   <button type="button" id="muteSlice" hidden>No vocals</button><button type="button" id="moreSingers" hidden>More singers</button>
+  </div></div>
+  <div id="singerChoices" class="singer-choices"></div>
+ </div>
+</div>
+<div id="scorebox" hidden>
+ <div class="score-actions"><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
+ <label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label>
+</div>
+<div class="line instrumental-field"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Instrumental (no lyrics, music only)</label></div>
+<div class="render-actions">
+ <div class="scorebar"><button type="button" id="scoreToggle" aria-expanded="false">ABC score</button></div>
+ <div class="line quality-field"><b>Quality</b><div class="seg"><label><input type="radio" name="quality" value="draft" checked>Draft</label><label><input type="radio" name="quality" value="full">Full</label></div></div>
+ <div class="line variation-field"><label for="batch"><b>Variations</b></label><div><select id="batch"></select> <small id="batchtext"></small></div></div>
+ <div class="line seed-field"><b>Seed</b><div class="seed"><label><input type="radio" name="seedMode" value="random" checked> Random</label><label><input type="radio" name="seedMode" value="fixed"> Fixed</label><input type="number" id="seed" min="0" max="2147483647" value="831001"></div></div>
+ <button class="submit" id="generate" type="submit">Add to queue</button>
+</div>
 </form></section>
 <section class="pane queue"><div class="sectionhead"><h1>Queue &amp; library</h1><button id="stopAll" class="small" hidden>Stop all</button></div>
-<div id="activity"></div><details open class="group"><summary>☷　 Queued <span id="queuedCount">(0)</span></summary><div id="queued"></div></details><details open class="group"><summary>ⓥ　 Completed <span id="doneCount">(0)</span></summary><div id="completed"></div></details>
+<div id="activity"></div><details open class="group"><summary>Queued <span id="queuedCount">(0)</span></summary><div id="queued"></div></details><details open class="group"><summary>Completed <span id="doneCount">(0)</span></summary><div id="completed"></div></details>
 <details id="otherGroup" class="group" open hidden><summary>Unfinished</summary><div id="unfinished"></div></details></section></main>
 <footer><span class="cover">♫</span><div class="now"><strong id="trackTitle">Select a song</strong><small>YuE Studio</small></div><div class="transport"><button class="icon" id="shuffle" aria-label="Shuffle">&#xE8B1;</button><button class="icon" id="prev" aria-label="Previous song">&#xE892;</button><button class="play icon" id="play" aria-label="Play or pause">&#xE768;</button><button class="icon" id="next" aria-label="Next song">&#xE893;</button><button class="icon" id="repeat" aria-label="Repeat">&#xE8EE;</button></div><span id="elapsed">0:00</span><input id="seek" aria-label="Playback position" type="range" min="0" max="1000" value="0"><span id="duration">0:00</span><button class="icon" id="mute" aria-label="Mute">&#xE767;</button><input id="volume" aria-label="Volume" type="range" min="0" max="1" step=".01" value=".85"></footer>
 <audio id="audio"></audio><div id="notice" role="status" hidden></div>

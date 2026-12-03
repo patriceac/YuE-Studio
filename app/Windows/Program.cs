@@ -117,7 +117,9 @@ sealed partial class Studio : Form
         cast=GuidanceCatalog() });
 
     object GuidanceCatalog() => Artists.Entries.Select(a=>new {
-        id=a.Id,name=a.Name,kind=a.Kind,voiceType=a.VoiceType,description=a.Description,members=a.Members });
+        id=a.Id,name=a.Name,kind=a.Kind,voiceType=a.VoiceType,description=a.Description,members=a.Members,
+        hasVoice=a.Voices.Any(v=>!v.Deleted),
+        voiceLabel=a.Kind=="artist" && a.Voices.Any(v=>!v.Deleted) ? Artists.CompositionVoice(a).Label : null });
 
     Process Launch(string exe,IEnumerable<string> args,Action<string> stdout,Action<string>? stderr=null,Action<int>? exited=null)
     {

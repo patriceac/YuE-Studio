@@ -1027,7 +1027,7 @@ def slug(title, limit=40):
     return text[:limit].rstrip("-")
 
 
-REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "artist_audition")
+REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "artist_audition", "voice_assignments")
 
 
 def cast_backing_request(song, abc):
@@ -1038,10 +1038,7 @@ def cast_backing_request(song, abc):
     score, song.cast_score = arrange(song.cast_input, song.seed, abc)
     song.limit = min(song.limit, math.ceil(song.cast_score["duration"]*25)+1)
     song.compose_request = {**song.request.to_dict(), "abc":song.cast_input.get("abc") or None}
-    directions = [c["instruction"] for c in song.cast_input["guidance"]["cues"] if c["action"]=="direction" and
-                  not c.get("artists") and not any(q in c["instruction"] for q in ('«','“','"'))]
-    style = "\n".join([song.cast_input["sheet_style"], *dict.fromkeys(directions)])
-    return dataclasses.replace(song.request, style=instrumental_tags(style), lyrics=structure_only(song.request.lyrics),
+    return dataclasses.replace(song.request, style=instrumental_tags(song.request.style), lyrics=structure_only(song.request.lyrics),
                                abc=silence_vocals(score), abc_open=False, cot="full", cfg_scale=None)
 
 
@@ -1092,7 +1089,9 @@ def submit_generate(req):
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
         songs[-1].sheet_metadata = {key: req[key] for key in REQUEST_METADATA if key in req}
-        if req.get("cast_voices") and not instrumental and not req.get("artist_audition"):
+        if "voice_assignments" in req:
+            if not req.get("cast_voices") or instrumental:
+                raise ValueError("Choose saved artists for the lyric slices.")
             song = songs[-1]
             song.cast_input = req
             if not abc_open:
@@ -1134,7 +1133,7 @@ def submit_render(req):
     song = Song(directory.parent.name, index, plan.request.seed, plan.request, directory, quality, steps, 9000,
                 allow_ane=allow_ane, title=str(previous.get("title", "")))
     song.sheet_metadata = {key: saved[key] for key in REQUEST_METADATA if key in saved}
-    if saved.get("guidance", {}).get("mode")=="layered":
+    if "voice_assignments" in saved or saved.get("guidance", {}).get("mode")=="layered":
         song.cast_score = json.loads((directory/"cast-score.json").read_text(encoding="utf-8"))
         song.compose_request = {k:saved[k] for k in plan.request.to_dict() if k in saved}
     song.plan, song.codec, song.truncated = plan, codec, truncated

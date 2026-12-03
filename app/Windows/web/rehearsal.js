@@ -186,16 +186,3 @@ function parseRehearsalSheet(text, catalog = []) {
   return {lyrics, annotated, directions:[...directionText,...profiles].join("\n"), cast, cues,
           libraryArtists:catalog.filter(a=>a.kind==="artist").map(a=>a.name)};
 }
-
-function isCueRevision(request,take,catalog){
-  const old=take.request, original=old?.authored_lyrics??old?.rehearsal_sheet;
-  if(!original || !request.authored_lyrics || original===request.authored_lyrics || request.instrumental ||
-     request.batch!==1 || request.sheet_style!==old.sheet_style || request.abc!==(old.abc||"") ||
-     request.abc_open!==!!old.abc_open || (old.cot && request.cot!==old.cot))return false;
-  if(take.quality!=="mix" && (request.quality!==take.quality || request.random_seed || request.seed!==old.seed))return false;
-  const previous=parseRehearsalSheet(original,catalog);
-  const scoreDirections=cues=>cues.filter(c=>c.action==="direction").map(c=>c.instruction).join("\n");
-  return request.lyrics===previous.lyrics && request.guidance?.cast.length>0 &&
-         scoreDirections(request.guidance.cues)===scoreDirections(previous.cues) &&
-         request.guidance.cast.every(name=>previous.cast.includes(name));
-}

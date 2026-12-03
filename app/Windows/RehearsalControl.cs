@@ -76,6 +76,21 @@ sealed partial class Studio
     {
         switch (tool) {
             case "studio_status": return await PageControl("status");
+            case "studio_set_song":
+                foreach (var key in new[]{"lyrics","title","style"})
+                    if (string.IsNullOrWhiteSpace(S(args,key))) throw new ArgumentException($"Supply {key}.");
+                return await PageControl("set_song",args);
+            case "studio_open_take":
+                SongDeletion.CompletedFolder(Library,SongDir(S(args,"path")));
+                return await PageControl("reuse_take",args);
+            case "studio_voice_slices": {
+                var source=S(args,"source");
+                if (source.Length==0) return await PageControl("voice_slices");
+                var saved=VoiceTake(source);
+                return await PageControl("voice_slices",new JsonObject { ["lyrics"]=saved["lyrics"]!.DeepClone(),
+                    ["ranges"]=saved["voice_assignments"]!.DeepClone() });
+            }
+            case "studio_assign_voices": return await AssignVoices(args);
             case "studio_guidance": return await PageControl("guidance",args);
             case "studio_set_sheet":
                 foreach (var key in new[]{"sheet","title","style"})
@@ -92,7 +107,7 @@ sealed partial class Studio
                 if (args["quality"] != null) {
                     var quality=S(args,"quality");
                     if(quality is not ("draft" or "full")) throw new ArgumentException("Choose draft or full.");
-                    if (quality!=S(request,"quality")) request.Remove("cue_source");
+                    if (quality!=S(request,"quality")) request.Remove("voice_source");
                     request["quality"]=quality;
                 }
                 return await SubmitControl(request);
@@ -112,10 +127,11 @@ sealed partial class Studio
                 if (tool!="studio_mix") {
                     var sourceFolder=SongDeletion.CompletedFolder(Library,SongDir(S(args,"source")));
                     if (!File.Exists(Path.Combine(sourceFolder,"layers.json"))) throw new ArgumentException("Choose a layered take.");
+                    if (ReadJson(sourceFolder,"request.json")["voice_assignments"] is JsonArray)
+                        throw new ArgumentException("Use studio_assign_voices to select the lyric range and the singers for this take.");
                     if (tool=="studio_apply_sheet") {
                         var open=await PageControl("request");
-                        if (!args.ContainsKey("sheet")) args["sheet"]=S(open,"rehearsal_sheet") is {Length:>0} sheet ? sheet :
-                            open["authored_lyrics"]?.GetValue<string>() ?? S(open,"lyrics");
+                        if (!args.ContainsKey("sheet")) args["sheet"]=S(await PageControl("status"),"sheet") is {Length:>0} sheet ? sheet : S(open,"lyrics");
                         if (!args.ContainsKey("title")) args["title"]=S(open,"title");
                         args["apply_sheet"]=true;
                         var prior=ReadJson(sourceFolder,"request.json");
@@ -147,10 +163,47 @@ sealed partial class Studio
         }
     }
 
+    JsonObject VoiceTake(string source)
+    {
+        var folder=SongDeletion.CompletedFolder(Library,SongDir(source));
+        var take=ReadJson(folder,"request.json");
+        if (take["voice_assignments"] is not JsonArray || !File.Exists(Path.Combine(folder,"layers.json")))
+            throw new ArgumentException("Choose a take rendered with Assign voices.");
+        return take;
+    }
+
+    async Task<JsonNode> AssignVoices(JsonObject args)
+    {
+        if (args["lyrics"] is not JsonValue || args["assignments"] is not JsonArray changes || changes.Count==0)
+            throw new ArgumentException("Read the lyric ranges and supply the lyrics and ranges to change.");
+        foreach (var change in changes.OfType<JsonObject>()) {
+            if (change["artists"] is not JsonArray names) throw new ArgumentException("Choose a singer list for every selected range.");
+            var ids=names.Select(n=>Artists.Find(n!.GetValue<string>())).ToArray();
+            if (ids.Any(a=>a.Kind!="artist")) throw new ArgumentException("Choose individual singers from Artists.");
+            change["artists"]=new JsonArray(ids.Select(a=>(JsonNode?)JsonValue.Create(a.Id)).ToArray());
+        }
+        var source=S(args,"source");
+        if (source.Length==0) return await PageControl("assign_voices",args);
+        var take=VoiceTake(source);
+        args["sourceLyrics"]=take["lyrics"]!.DeepClone();
+        args["ranges"]=take["voice_assignments"]!.DeepClone();
+        var updated=await PageControl("assign_voices",args);
+        return await MixVoiceEdit(source,S(args,"title"),S(take,"lyrics"),updated["ranges"]!);
+    }
+
+    Task<JsonNode> MixVoiceEdit(string source, string title, string lyrics, JsonNode ranges)
+    {
+        if (S(VoiceTake(source),"lyrics")!=lyrics) throw new ArgumentException("The scored lyrics changed. Queue a new performance.");
+        if (string.IsNullOrWhiteSpace(title))
+            title=S(ReadJson(SongDir(source),"result.json"),"title")+" · Voice edit";
+        return MixRehearsal(new JsonObject { ["source"]=source, ["title"]=title,
+            ["lyrics"]=lyrics, ["voice_assignments"]=ranges.DeepClone() });
+    }
+
     async Task<JsonNode> MixRehearsal(JsonObject args)
     {
         if (!File.Exists(Python)) throw new InvalidOperationException("Install the Studio runtime first.");
-        var run = "rehearsal-" + Guid.NewGuid().ToString("N");
+        var run = (args.ContainsKey("voice_assignments") ? "voices-" : "rehearsal-") + Guid.NewGuid().ToString("N");
         var path = Path.Combine(Library,run,"song1","audio.flac");
         var title = S(args,"title");
         working.Add(path);

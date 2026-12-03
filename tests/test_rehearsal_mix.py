@@ -11,6 +11,32 @@ from rehearsal_mix import render_take
 
 
 class RehearsalMixTests(unittest.TestCase):
+    def test_exact_slice_edit_reuses_the_recorded_samples(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rate = 8000
+            tracks = []
+            for name, gain in [("Band", .125), ("JUN", .0625), ("SEN", .03125), ("LÉNA", .0625)]:
+                path = root / (name + ".flac")
+                sf.write(path, np.full(rate, gain), rate, subtype="PCM_24")
+                track = {"name":name, "path":str(path)}
+                if name!="Band":
+                    track["artist_voice"] = {"artist":name, "name":name, "version":"saved-"+name}
+                tracks.append(track)
+            lyrics="Mes yeux fermés\nCe soir"
+            words = {"starts":[0., .125, .25, .625, .75], "duration":1.}
+            ranges = [{"start":0,"end":1,"artists":["LÉNA"]},
+                      {"start":1,"end":3,"artists":["LÉNA","JUN","SEN"]},
+                      {"start":3,"end":5,"artists":["LÉNA","JUN","SEN"]}]
+            a = render_take(root,"before",{"title":"A","lyrics":lyrics,"tracks":tracks,"anchors":{},
+                                           "voice_timeline":words,"voice_assignments":ranges})
+            later = [*ranges[:1],dict(ranges[1],artists=["LÉNA"]),*ranges[2:]]
+            b = render_take(root,"after",{"title":"B","source":a["path"],"lyrics":lyrics,"voice_assignments":later})
+            before, _ = sf.read(a["path"])
+            after, _ = sf.read(b["path"])
+            np.testing.assert_array_equal(before[:1000], after[:1000])
+            np.testing.assert_array_equal(before[1000:5000] - after[1000:5000], .09375)
+            np.testing.assert_array_equal(before[5000:], after[5000:])
     def test_move_two_entrances_preserves_other_pcm_and_original(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
