@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>YuEStudio</AssemblyName>
-    <Version>0.12.2</Version>
+    <Version>0.12.3</Version>
     <ApplicationIcon>web/studio.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>

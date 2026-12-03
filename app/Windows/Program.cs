@@ -38,7 +38,7 @@ sealed partial class Studio : Form
     readonly Dictionary<string,string> picked = new();
     readonly Dictionary<string,JsonObject> phones = new();
     Process? worker, discovery, auxiliary;
-    StudioWorkerJob? workerJob;
+    StudioWorkerJob? workerJob, discoveryJob;
     bool installing, writing, transcribing, connected, closing;
     int pendingSubmits;
     string models, gpu = "NVIDIA CUDA";
@@ -99,6 +99,7 @@ sealed partial class Studio : Form
                 state == FormWindowState.Maximized || (state == FormWindowState.Minimized && lastMaximized));
             closing = true; controlClosed.Cancel();
             workerJob?.Dispose();
+            discoveryJob?.Dispose();
             foreach (var proc in new[] { auxiliary, discovery, worker }) StopProcess(proc);
         };
     }
@@ -155,12 +156,23 @@ sealed partial class Studio : Form
         return p;
     }
 
+    Process LaunchWorker(string name, ref StudioWorkerJob? lifetime, Action<string> stdout, Action<int>? exited=null)
+    {
+        // Each Python virtualenv launcher can put its interpreter in a different Windows job.
+        lifetime?.Dispose();
+        lifetime = null;
+        var job = new StudioWorkerJob();
+        try {
+            var process = Launch(Python, ["-u",Tool("studio_worker_job"),job.Name,Tool(name)], stdout, exited:exited);
+            lifetime = job;
+            return process;
+        } catch { job.Dispose(); throw; }
+    }
+
     void StartWorker()
     {
         if (closing || worker is { HasExited:false } || !Installed("runtime")) return;
-        var job = workerJob ??= new StudioWorkerJob();
-        var launcher = Tool("studio_worker_job");
-        worker = Launch(Python, ["-u",launcher,job.Name,Tool("yue2_worker")], WorkerEvent, exited: code => {
+        worker = LaunchWorker("yue2_worker", ref workerJob, WorkerEvent, code => {
             if (worker is { HasExited:false }) return;
             connected=false; working.Clear(); pendingSubmits=0; transcribing=false;
             Post(new { @event="disconnected", code });
@@ -168,7 +180,7 @@ sealed partial class Studio : Form
             State(); Scan();
         });
         if (discovery is not {HasExited:false})
-            discovery = Launch(Python, ["-u",launcher,job.Name,Tool("discover_phone")], line => {
+            discovery = LaunchWorker("discover_phone", ref discoveryJob, line => {
                 if (JsonNode.Parse(line) is not JsonObject node) return;
                 var name=S(node,"name");
                 if (node["host"] == null) phones.Remove(name); else phones[name]=node;
