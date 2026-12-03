@@ -55,6 +55,17 @@ sealed partial class Studio : Form
         Text = "YuE Studio"; MinimumSize = new Size(960,680); Size = new Size(1400,900);
         StartPosition = FormStartPosition.CenterScreen;
         Directory.CreateDirectory(Library);
+        var placementPath = Path.Combine(root, "window-placement.json");
+        if (StudioWindowPlacement.Load(placementPath) is { } placement) {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = placement.VisibleBounds(Screen.AllScreens.Select(s => s.WorkingArea),
+                Screen.FromRectangle(placement.Bounds).WorkingArea);
+            if (placement.Maximized) WindowState = FormWindowState.Maximized;
+        }
+        var lastMaximized = WindowState == FormWindowState.Maximized;
+        Resize += (_,_) => {
+            if (WindowState != FormWindowState.Minimized) lastMaximized = WindowState == FormWindowState.Maximized;
+        };
         var preference = Path.Combine(root,"models-folder.txt");
         models = File.Exists(preference) ? File.ReadAllText(preference) : Path.Combine(root,"models");
         Controls.Add(web);
@@ -82,6 +93,9 @@ sealed partial class Studio : Form
         Activated += (_,_) => { if (connected) Scan(); };
         FormClosing += (_,e) => {
             if (Busy && MessageBox.Show("Stop the active work and close YuE Studio?",Text,MessageBoxButtons.YesNo) != DialogResult.Yes) { e.Cancel = true; return; }
+            var state = WindowState;
+            StudioWindowPlacement.Save(placementPath, state == FormWindowState.Normal ? Bounds : RestoreBounds,
+                state == FormWindowState.Maximized || (state == FormWindowState.Minimized && lastMaximized));
             closing = true; controlClosed.Cancel();
             foreach (var proc in new[] { auxiliary, discovery, worker }) StopProcess(proc);
         };
