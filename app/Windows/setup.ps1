@@ -30,7 +30,7 @@ if ($Component -eq 'runtime') {
     if (!(Test-Path $runtime)) { Run $uv @('venv','--python','3.12',(Join-Path $root 'runtime')) }
     Run $uv @('pip','install','--python',$runtime,'torch==2.10.0+cu128','--index-url','https://download.pytorch.org/whl/cu128')
     $requirements = Run $runtime @($probe,'requirements',(Join-Path $engine 'pyproject.toml'))
-    Run $uv (@('pip','install','--python',$runtime,'zeroconf==0.148.0','espeakng-loader==0.2.4','praat-parselmouth==0.4.7') + @($requirements))
+    Run $uv (@('pip','install','--python',$runtime,'zeroconf==0.148.0','espeakng-loader==0.2.4','praat-parselmouth==0.4.7','scipy==1.15.3') + @($requirements))
     Run $runtime @($probe,'gpu')
     Run $runtime @((Join-Path $engine 'tools/download_models.py'))
 } elseif ($Component -eq 'sheetsage') {
