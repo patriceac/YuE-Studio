@@ -19,10 +19,19 @@ sealed partial class Studio
                     args["members"]?.AsArray().Select(n=>n!.GetValue<string>()).ToArray() ?? []));
             case "studio_artist_photo": return ArtistChanged(Artists.SetPhoto(S(args,"artist"),S(args,"path")));
             case "studio_set_active_voice": return ArtistChanged(Artists.SetActive(S(args,"artist"),S(args,"version")));
-            case "studio_delete_voice":
-                return ArtistChanged(Artists.SetDeleted(S(args,"artist"),S(args,"version"),delete:true));
-            case "studio_restore_voice":
-                return ArtistChanged(Artists.SetDeleted(S(args,"artist"),S(args,"version"),delete:false));
+            case "studio_delete_voice": {
+                var owner=Artists.Find(S(args,"artist"));
+                var version=S(args,"version");
+                if (string.IsNullOrWhiteSpace(version)) throw new ArgumentException("Select a voice version.");
+                var voiceToDelete=Artists.Voice(owner,version,includeDeleted:true);
+                await PageControl("release_voice",new JsonObject { ["sample"]=voiceToDelete.Sample });
+                if (voiceToDelete.Reference is not null) RequireIdle();
+                try { return ArtistChanged(Artists.DeleteVoice(owner.Id,version)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    ArtistChanged(Artists.Find(owner.Id));
+                    throw;
+                }
+            }
             case "studio_generate_artist_audition":
                 return await SubmitControl(ArtistAudition.Request(Artists.Find(S(args,"artist")),S(args,"label").Trim(),S(args,"direction")));
             case "studio_save_voice": return SaveArtistVoice(args);
@@ -86,7 +95,7 @@ sealed partial class Studio
             string? reference=null;
             if (track["artist_voice"] is JsonObject cast && S(cast,"engine")=="seed-vc-singing-v1") {
                 var performer=Artists.Find(S(cast,"artist"));
-                reference=Artists.VoiceReference(Artists.Voice(performer,S(cast,"version"),includeDeleted:true));
+                reference=Artists.VoiceReference(Artists.Voice(performer,S(cast,"version")));
             }
             return ArtistChanged(Artists.SaveVoice(artist.Id,label,variantUsed,languageUsed,Path.Combine(folder,file),activate,
                 S(args,"source"),S(args,"track"),reference));

@@ -59,9 +59,7 @@ TOOLS = {
     "studio_set_active_voice": ("Select a saved voice for future tracks by the artist.",
         schema({**artist, **version}, ["artist","version"])),
     "studio_open_artists": ("Open the artist library in Studio, optionally on a specific artist.", schema(artist)),
-    "studio_delete_voice": ("Move the requested voice version to Deleted voices. This clears it if active and keeps old takes playable.",
-        schema({**artist, **version}, ["artist","version"])),
-    "studio_restore_voice": ("Restore a deleted voice version without activating it.",
+    "studio_delete_voice": ("Permanently delete a saved voice and its audio files. Clear the artist's active voice if selected.",
         schema({**artist, **version}, ["artist","version"])),
     "studio_play_voice": ("Play the saved audition sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
@@ -130,7 +128,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.10.2"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.11.1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

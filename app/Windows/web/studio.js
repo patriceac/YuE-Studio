@@ -203,6 +203,11 @@ function controlStudio(action, args) {
   show("artists");send("artists",args);return {selected:args.selected};
  }
  if(action==="play_voice"){playVoiceSample(args.sample);return {sample:args.sample}}
+ if(action==="release_voice"){
+  const player=$("voiceSample");
+  if(player.src===artistMedia(args.sample)){player.pause();player.removeAttribute("src");player.load()}
+  return {};
+ }
  if(action==="pause"){audio.pause();$("voiceSample").pause();return {playing:false}}
  if(action==="play"){
   const song=songs.get(args.path);

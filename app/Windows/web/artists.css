@@ -90,9 +90,6 @@
 #artistMembers label { display: flex; align-items: center; gap: 5px }
 .artist-empty { align-self: center; margin: auto }
 .artist-delete { color: #f37876 }
-.artist-trash { margin-bottom: 12px }
-.artist-trash summary { cursor: pointer; color: var(--muted) }
-.artist-trash-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px }
 #deleteVoice { width: min(486px,90vw) }
 #deleteVoice .actions { justify-content: flex-end }
 @media (max-width: 760px) {

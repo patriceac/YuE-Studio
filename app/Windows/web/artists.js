@@ -90,27 +90,14 @@ function renderArtists() {
       voices.append(button("Delete voice", () => askDeleteVoice(entry,voice), "artist-delete"));
     } else voices.append(el("span", "hint", "No saved voice yet."));
     detail.append(voices);
-    const deleted = entry.voices.filter(voice => voice.deleted);
-    if (deleted.length) {
-      const trash = el("details","artist-trash");
-      trash.append(el("summary","","Deleted voices"));
-      for (const voice of deleted) {
-        const row = el("div","artist-trash-row");
-        row.append(el("span","",voice.label),button("Restore", () => send("artist_command",
-          {action:"studio_restore_voice",artist:entry.id,version:voice.id})));
-        trash.append(row);
-      }
-      detail.append(trash);
-    }
     actions.append(button("Add voice version", () => openVoiceEditor(entry)));
   }
   detail.append(actions);
 }
 
 function askDeleteVoice(artist,voice) {
-  $("deleteVoicePrompt").textContent = "Move ‘"+voice.label+"’ by "+artist.name+" to Deleted voices?";
+  $("deleteVoicePrompt").textContent = "Permanently delete ‘"+voice.label+"’ by "+artist.name+"?";
   $("confirmDeleteVoice").onclick = () => {
-    $("voiceSample").pause();
     send("artist_command", {action:"studio_delete_voice",dialog:"deleteVoice",artist:artist.id,version:voice.id});
   };
   show("deleteVoice");

@@ -24,6 +24,13 @@ internal sealed class ArtistLibrary
         entries = File.Exists(catalog)
             ? JsonSerializer.Deserialize<List<ArtistEntry>>(File.ReadAllText(catalog), Json) ?? throw new IOException("Invalid artist library.")
             : [];
+        foreach (var artist in entries.ToArray())
+        foreach (var voice in artist.Voices.Where(v => v.Deleted)) {
+            try { DeleteVoice(artist.Id, voice.Id); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // Retry pending file removal the next time the library opens.
+            }
+        }
     }
 
     internal ArtistEntry Find(string key) =>
@@ -133,16 +140,30 @@ internal sealed class ArtistLibrary
             ?? throw new ArgumentException($"Choose a saved voice version for {artist.Name}.");
     }
 
-    internal ArtistEntry SetDeleted(string key, string id, bool delete)
+    internal ArtistEntry DeleteVoice(string key, string id)
     {
         var entry = Find(key);
-        if (id.Length == 0) throw new ArgumentException("Select a voice version.");
+        if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Select a voice version.");
         var version = Voice(entry,id,includeDeleted:true);
+        if (!Guid.TryParseExact(id, "N", out _) || !IsVoiceFile(version.Sample, id) ||
+            (version.Reference is string file && !IsVoiceFile(file, id + "-reference")))
+            throw new IOException("The saved voice has invalid audio paths.");
+
+        // Keep a pending deletion recorded if a file is still in use.
+        if (!version.Deleted || entry.ActiveVoice == id)
+            entry = Put(entry with {
+                Voices = entry.Voices.Select(v => v.Id == id ? v with { Deleted = true } : v).ToArray(),
+                ActiveVoice = entry.ActiveVoice == id ? null : entry.ActiveVoice
+            });
+        File.Delete(Path.Combine(Media, version.Sample));
+        if (version.Reference is string reference) File.Delete(Path.Combine(Media, reference));
         return Put(entry with {
-            Voices = entry.Voices.Select(v => v.Id == version.Id ? v with { Deleted = delete } : v).ToArray(),
-            ActiveVoice = delete && entry.ActiveVoice == id ? null : entry.ActiveVoice
+            Voices = entry.Voices.Where(v => v.Id != id).ToArray()
         });
     }
+
+    static bool IsVoiceFile(string file, string stem) =>
+        Path.GetFileName(file) == file && Path.GetFileNameWithoutExtension(file) == stem;
 
     internal ArtistEntry SetActive(string key, string id)
     {

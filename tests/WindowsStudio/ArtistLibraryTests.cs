@@ -57,23 +57,43 @@ public sealed class ArtistLibraryTests
     }
 
     [Fact]
-    public void DeleteClearsDefaultAndRestoreReopensTheSameVersion()
+    public void DeleteRemovesTheSelectedVoiceAndBothManagedAudioFiles()
     {
         using var root = new TestDataRoot();
         var library = new ArtistLibrary(root.Path);
         var artist = library.Save("", "Li Jin", "artist", "female", "", []);
-        var saved = library.SaveVoice(artist.Id,"A","f3","fr",root.Sample,true).Voices.Single();
+        File.WriteAllBytes(root.Sample, [.. "fLaC"u8.ToArray(), .. new byte[40]]);
+        var guide = library.SaveVoice(artist.Id,"Guide","f3","fr",root.Sample,false).Voices.Single();
+        var saved = library.SaveVoice(artist.Id,"A","f3","fr",root.Sample,true,reference:root.Sample).Voices.Last();
+        var reference = library.VoiceReference(saved);
 
-        var deleted = library.SetDeleted(artist.Id,saved.Id,delete:true);
+        var deleted = library.DeleteVoice(artist.Id,saved.Id);
         Assert.Null(deleted.ActiveVoice);
-        Assert.Throws<ArgumentException>(() => library.Voice(deleted,saved.Id));
-        Assert.True(library.Voice(deleted,saved.Id,includeDeleted:true).Deleted);
-        Assert.True(File.Exists(System.IO.Path.Combine(library.Media,saved.Sample)));
+        Assert.False(File.Exists(System.IO.Path.Combine(library.Media,saved.Sample)));
+        Assert.False(File.Exists(reference));
+        Assert.True(File.Exists(root.Sample));
+        Assert.True(File.Exists(System.IO.Path.Combine(library.Media,guide.Sample)));
 
         var reopened = new ArtistLibrary(root.Path);
-        var restored = reopened.SetDeleted(artist.Id,saved.Id,delete:false);
-        Assert.Null(restored.ActiveVoice);
-        Assert.Equal(saved,reopened.Voice(restored,saved.Id));
+        var profile = reopened.Find(artist.Id);
+        Assert.Equal(guide,Assert.Single(profile.Voices));
+        Assert.Null(profile.ActiveVoice);
+    }
+
+    [Fact]
+    public void OpeningLibraryPurgesPreviouslyDeletedVoices()
+    {
+        using var root = new TestDataRoot();
+        var library = new ArtistLibrary(root.Path);
+        var artist = library.Save("", "Li Jin", "artist", "female", "", []);
+        var saved = library.SaveVoice(artist.Id,"A","f3","fr",root.Sample,false).Voices.Single();
+        var catalog = System.IO.Path.Combine(root.Path,"artists","library.json");
+        File.WriteAllText(catalog,File.ReadAllText(catalog).Replace("\"deleted\": false","\"deleted\": true"));
+
+        var reopened = new ArtistLibrary(root.Path);
+
+        Assert.Empty(reopened.Find(artist.Id).Voices);
+        Assert.False(File.Exists(System.IO.Path.Combine(library.Media,saved.Sample)));
     }
 
     sealed class TestDataRoot : IDisposable
