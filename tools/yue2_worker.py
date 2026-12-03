@@ -1264,7 +1264,8 @@ def main():
     if WINDOWS:
         # Initialize native DLLs on the main thread before it blocks on the stdin pipe.
         import torch
-        from yue2 import pipeline  # load the NumPy and model dependencies before announcing readiness
+        # Transformers can load SciPy's BLAS DLLs. Initialize them before reading from the pipe.
+        from yue2 import modeling_yue2, pipeline
         if torch.cuda.is_available():
             ready["gpu"] = torch.cuda.get_device_name(0)
     emit(event="ready", **ready)
