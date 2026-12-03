@@ -142,26 +142,26 @@ function openArtistEditor(entry) {
   $("artistName").focus();
 }
 
-function openVoiceEditor(entry, source = "", tracks = []) {
+function openVoiceEditor(entry, source = "", tracks = [], audition = null) {
   const options = artistEntries.filter(item => item.kind === "artist");
-  if (!options.length || (source && !tracks.length)) {
+  if (!options.length || (source && !audition && !tracks.length)) {
     notice(options.length ? "This take has no reusable guide voices." : "Add an artist first.");
     return;
   }
   voiceSource = source;
   $("editVoiceTitle").textContent = source ? "Keep this voice" : "Add voice version";
-  $("voiceArtistField").hidden = !source;
-  $("voiceTrackField").hidden = !source;
-  $("guideVariantField").hidden = !!source;
-  $("guideLanguageField").hidden = !!source;
+  $("voiceArtistField").hidden = !source || !!audition;
+  $("voiceTrackField").hidden = !source || !!audition;
+  $("voiceDirectionField").hidden = !!source;
+  $("voiceQuality").hidden = !!source;
+  $("voiceDirection").value = "";
   $("voiceTrack").replaceChildren(...tracks.map(name => new Option(name, name)));
   $("voiceArtist").replaceChildren(...options.map(item => new Option(item.name, item.id)));
   const target = entry || options.find(item => tracks.includes(item.name)) || options[0];
   $("voiceArtist").value = target.id;
   if (tracks.includes(target.name)) $("voiceTrack").value = target.name;
-  $("voiceLabel").value = "Version " + (target.voices.length + 1);
-  $("guideVariant").value = target.voiceType === "male" ? "m1" : "f1";
-  $("guideLanguage").value = "fr";
+  $("voiceLabel").value = audition?.label || "Version " + (target.voices.length + 1);
+  $("saveVoice").textContent = source ? "Save version" : "Generate audition";
   $("saveVoice").disabled = false;
   show("editVoice");
 }
@@ -169,7 +169,7 @@ function openVoiceEditor(entry, source = "", tracks = []) {
 function receiveArtists(msg) {
   artistEntries = msg.entries;
   if (msg.event === "artistTake") {
-    openVoiceEditor(null, msg.path, msg.tracks);
+    openVoiceEditor(artistEntries.find(entry => entry.id === msg.audition?.artist), msg.path, msg.tracks, msg.audition);
     return;
   }
   artistSelection = msg.selected || artistSelection || artistEntries[0]?.id || "";
@@ -198,7 +198,7 @@ listen("artistForm", "submit", event => {
 listen("artistVoiceForm", "submit", event => {
   event.preventDefault();
   $("saveVoice").disabled = true;
-  send("artist_command", {action:"studio_save_voice",dialog:"editVoice",artist:$("voiceArtist").value,label:$("voiceLabel").value,
-    ...(voiceSource ? {source:voiceSource,track:$("voiceTrack").value} :
-      {variant:$("guideVariant").value,language:$("guideLanguage").value})});
+  send("artist_command", {action:voiceSource ? "studio_save_voice" : "studio_generate_artist_audition",dialog:"editVoice",
+    artist:$("voiceArtist").value,label:$("voiceLabel").value,
+    ...(voiceSource ? {source:voiceSource,track:$("voiceTrack").value} : {direction:$("voiceDirection").value})});
 });

@@ -44,9 +44,12 @@ TOOLS = {
                ["name","kind"])),
     "studio_artist_photo": ("Copy a local JPG, PNG or WebP to the artist library. Pass an empty path to detach the photo.",
         schema({**artist, "path": string("Absolute path to the photo")}, ["artist","path"])),
-    "studio_save_voice": ("Save a new guide voice version and its playable sample. Supply variant and language for a comparison sample, "
-        "source and track to keep a voice used in a layered take, or sample and reference to import an audition for "
-        "the local singing converter. Select activate only when choosing this voice.",
+    "studio_generate_artist_audition": ("Queue a High quality solo artist audition on a shared French lyric and melody. "
+        "Listen in the queue, then use studio_save_voice with the completed source to keep the version.",
+        schema({**artist, "label": string("Version label"), "direction": string("Optional vocal performance direction")},
+               ["artist","label"])),
+    "studio_save_voice": ("Keep a completed artist audition, a voice used in a layered take (source and track), or "
+        "an imported singing sample with its reference (sample and reference). Set activate to select the version.",
         schema({**artist, "label": string("Version label"), "variant": string("Guide voice variant, e.g. f3, f1, m3, m1"),
                 "language": string("eSpeak language, e.g. fr or en-us"), "source": string("Completed take audio.flac"),
                 "track": string("Name of the voice track in the take"), "activate":{"type":"boolean"},
@@ -127,7 +130,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.10.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.10.1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

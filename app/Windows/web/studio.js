@@ -133,11 +133,11 @@ function row(s){
   r.append(actions);
  }else{
   if(s.stage==="queued"&&s.quality!=="mix")r.append(button("Cancel",()=>send("cancel",{path:s.path})));
-  if(s.stage==="stalled"){const quality=checked("quality");r.append(button("Synthesize "+quality,()=>rerender(s,quality)))}
+  if(s.stage==="stalled"){const quality=s.request?.artist_audition?"full":checked("quality");r.append(button("Synthesize "+quality,()=>rerender(s,quality)))}
   r.append(more);
  }
  if(visibleMenu===s.path){const m=el("div","menu");if(s.request)m.append(button("Reuse",()=>{const v=s.request;$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";choose("inputMode",v.rehearsal_sheet?"sheet":"lyrics");showInputMode();if(v.rehearsal_sheet)$("sheet").value=v.rehearsal_sheet;else $("lyrics").value=v.authored_lyrics??v.lyrics??"";$("abc").value=s.score||v.abc||"";$("abcOpen").checked=!!v.abc_open;if(v.cot)$("cot").value=v.cot;if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}persist();visibleMenu="";draw()}));
- if(s.stage==="ready"&&s.quality==="mix")m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
+ if(s.stage==="ready"&&(s.quality==="mix"||s.request?.artist_audition))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
  if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
  if(s.stage==="ready"&&s.quality!=="mix")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
 }
@@ -156,7 +156,7 @@ function receive(m){
  switch(m.event){
  case "artists":case "artistTake":receiveArtists(m);break;
  case "artistError":artistError(m.message);break;
- case "artistSaved":if(m.dialog)close(m.dialog);break;
+ case "artistSaved":if(m.dialog)close(m.dialog);if(m.audition)notice("High quality audition added to the queue.");break;
  case "state":updateState(m);break;
  case "library":{const seen=new Set(m.items.map(s=>s.path));for(const [p,s] of songs)if(["ready","stalled"].includes(s.stage)&&!seen.has(p))songs.delete(p);for(const s of m.items)if(!activeStages.includes(songs.get(s.path)?.stage))merge(s.path,s);draw();break}
  case "started":for(const s of m.songs)merge(s.path,{...s,title:m.title||songs.get(s.path)?.title,run:m.job,stage:"queued"});draw();break;

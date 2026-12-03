@@ -975,7 +975,7 @@ def run_render(song):
         if song.quality == "full" and (directory / "audio.flac").exists() and \
                 json.loads((directory / "result.json").read_text()).get("quality") == "draft":
             (directory / "audio.flac").replace(directory / "draft.flac")      # keep the preview beside the final render
-        result = result_song.save_artifacts(directory)
+        result = result_song.save_artifacts(directory, request_metadata=getattr(song, "sheet_metadata", None))
         result.update({"quality": song.quality, "ode_steps": song.steps, "nar_engine": song.used_engine, "priority": song.priority,
                        "title": song.title})
         (directory / "result.json").write_text(json.dumps(result, indent=2))
@@ -1007,11 +1007,17 @@ def slug(title, limit=40):
     return text[:limit].rstrip("-")
 
 
-def steps_for(quality, req):
+REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "artist_audition")
+
+
+def render_quality(req, metadata, default):
+    if metadata.get("artist_audition"):
+        return "full", 32
+    quality = "draft" if req.get("quality", default) == "draft" else "full"
     if quality == "draft":
-        return max(1, min(int(req.get("draft_steps", 8)), 32))
+        return quality, max(1, min(int(req.get("draft_steps", 8)), 32))
     from yue2.protocol import GenerationConfig
-    return (PIPE.generation_config if PIPE is not None else GenerationConfig()).ode_steps
+    return quality, (PIPE.generation_config if PIPE is not None else GenerationConfig()).ode_steps
 
 
 def submit_generate(req):
@@ -1024,7 +1030,7 @@ def submit_generate(req):
         style, lyrics = instrumental_tags(style), structure_only(lyrics)
         if mode == "off":
             mode = "full"                      # the vocal voice can only be silenced in a planned score
-    quality = "draft" if req.get("quality", "draft") == "draft" else "full"
+    quality, steps = render_quality(req, req, default="draft")
     allow_ane = req.get("engines", "gpu+ane" if quality == "full" else "gpu") != "gpu"
     base = int(time.time()) % 10_000_000 if req.get("random_seed") else int(req.get("seed", 831001))
     seeds = [base + i for i in range(n)]
@@ -1042,15 +1048,13 @@ def submit_generate(req):
         while out_root in taken or out_root.exists():
             stamp += "b"; out_root = OUTPUT_DIR / stamp
         STAMPS.add(out_root)
-    steps = steps_for(quality, req)
     limit = max(1, min(int(req.get("max_tokens", 9000)), 9000))
     songs = []
     for i, seed in enumerate(seeds):
         request = SongRequest(style=style, lyrics=lyrics, cot=mode, seed=seed, abc=abc, abc_open=abc_open,
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
-        songs[-1].sheet_metadata = {key: req[key] for key in ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance")
-                                   if key in req}
+        songs[-1].sheet_metadata = {key: req[key] for key in REQUEST_METADATA if key in req}
     emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
          songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "
@@ -1070,7 +1074,9 @@ def submit_render(req):
         directory = directory.parent
     if SCHED.find(str(directory / "audio.flac")) is not None:
         raise ValueError(f"{directory.name} is already queued")
-    quality = "draft" if req.get("quality", "full") == "draft" else "full"
+    request_path = directory / "request.json"
+    saved = json.loads(request_path.read_text(encoding="utf-8")) if request_path.is_file() else {}
+    quality, steps = render_quality(req, saved, default="full")
     allow_ane = req.get("engines", "gpu+ane" if quality == "full" else "gpu") != "gpu"
     plan = SymbolicPlan.load(directory)
     codec = np.load(directory / "semantic.npy", allow_pickle=False).astype(int).tolist()
@@ -1081,8 +1087,9 @@ def submit_render(req):
     truncated = previous.get("truncated")
     truncated = bool(truncated.get("semantic", False) if isinstance(truncated, dict) else truncated)
     index = int(directory.name[4:]) if directory.name.startswith("song") and directory.name[4:].isdigit() else 1
-    song = Song(directory.parent.name, index, plan.request.seed, plan.request, directory, quality, steps_for(quality, req), 9000,
+    song = Song(directory.parent.name, index, plan.request.seed, plan.request, directory, quality, steps, 9000,
                 allow_ane=allow_ane, title=str(previous.get("title", "")))
+    song.sheet_metadata = {key: saved[key] for key in REQUEST_METADATA if key in saved}
     song.plan, song.codec, song.truncated = plan, codec, truncated
     song.timing = previous.get("timing", {}) if "frames" in previous else {}
     song.decide_engine()

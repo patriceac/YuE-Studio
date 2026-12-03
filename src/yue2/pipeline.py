@@ -130,14 +130,14 @@ class SongResult:
         return cls(audio, sample_rate, semantic, latents, config, result["weights"],
                    result["timing"], result["identity"])
 
-    def save_artifacts(self, directory):
+    def save_artifacts(self, directory, *, request_metadata=None):
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         self.semantic.plan.save(directory)
         self.save(directory / "audio.flac")
         np.save(directory / "semantic.npy", np.asarray(self.semantic.tokens, dtype=np.int32))
         np.save(directory / "latent.npy", self.latents.astype(np.float32))
-        write_json(directory / "request.json", self.semantic.plan.request.to_dict())
+        write_json(directory / "request.json", {**self.semantic.plan.request.to_dict(), **(request_metadata or {})})
         write_json(directory / "config.json", self.config)
         result = {"status": "complete", "identity": self.request_identity,
                   "truncated": self.truncated, "sample_rate": self.sample_rate,

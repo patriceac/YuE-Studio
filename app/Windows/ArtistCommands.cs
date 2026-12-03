@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -25,7 +23,9 @@ sealed partial class Studio
                 return ArtistChanged(Artists.SetDeleted(S(args,"artist"),S(args,"version"),delete:true));
             case "studio_restore_voice":
                 return ArtistChanged(Artists.SetDeleted(S(args,"artist"),S(args,"version"),delete:false));
-            case "studio_save_voice": return await SaveArtistVoice(args);
+            case "studio_generate_artist_audition":
+                return await SubmitControl(ArtistAudition.Request(Artists.Find(S(args,"artist")),S(args,"label").Trim(),S(args,"direction")));
+            case "studio_save_voice": return SaveArtistVoice(args);
             case "studio_open_artists":
                 var selected=S(args,"artist");
                 return await PageControl("open_artists",new JsonObject { ["selected"]=selected.Length==0 ? "" : Artists.Find(selected).Id });
@@ -51,7 +51,7 @@ sealed partial class Studio
             ?? throw new ArgumentException("Choose a layered rehearsal take.");
     }
 
-    async Task<JsonNode> SaveArtistVoice(JsonObject args)
+    JsonNode SaveArtistVoice(JsonObject args)
     {
         var artist=Artists.Find(S(args,"artist"));
         if (artist.Kind != "artist") throw new ArgumentException("Choose an individual artist.");
@@ -66,7 +66,16 @@ sealed partial class Studio
                 importedSample,activate,reference:importedReference));
         }
         if (S(args,"source").Length>0) {
-            var tracks=TakeTracks(S(args,"source"),out var folder);
+            var source=S(args,"source");
+            var songFolder=SongDeletion.CompletedFolder(Library,SongDir(source));
+            if (ReadJson(songFolder,"request.json")["artist_audition"] is JsonObject audition) {
+                if (S(audition,"artist")!=artist.Id) throw new ArgumentException("Save this audition to the artist it was rendered for.");
+                ArtistAudition.RequireFull(ReadJson(songFolder,"result.json"));
+                // A dry solo audition can serve as both the listening sample and conditioning reference.
+                return ArtistChanged(Artists.SaveVoice(artist.Id,label,artist.VoiceType=="male" ? "m3" : "f3","fr",
+                    source,activate,sourceTake:source,reference:source));
+            }
+            var tracks=TakeTracks(source,out var folder);
             var track=tracks.FirstOrDefault(n=>S(n!.AsObject(),"name")==S(args,"track"))?.AsObject()
                 ?? throw new ArgumentException("Choose a vocal track.");
             var guide=track["guide"]?.AsObject() ?? throw new ArgumentException("Choose a track with a reusable guide voice.");
@@ -83,26 +92,7 @@ sealed partial class Studio
                 S(args,"source"),S(args,"track"),reference));
         }
 
-        string variant=S(args,"variant"), language=S(args,"language");
-        if (!File.Exists(Python)) throw new InvalidOperationException("Install the Studio runtime first.");
-        if (string.IsNullOrWhiteSpace(label) || variant.Length==0 || language.Length==0)
-            throw new ArgumentException("Enter a label, voice variant and language.");
-        var temp=Path.Combine(root,"tmp");
-        Directory.CreateDirectory(temp);
-        var sample=Path.Combine(temp,Guid.NewGuid().ToString("N")+".flac");
-        var start=new ProcessStartInfo(Python) {UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,
-            StandardErrorEncoding=Encoding.UTF8};
-        foreach (var arg in new[]{Tool("rehearsal_voice"),sample,variant,language}) start.ArgumentList.Add(arg);
-        start.Environment["PYTHONUTF8"]="1";
-        try {
-            using var process=Process.Start(start)!;
-            var stderr=process.StandardError.ReadToEndAsync();
-            try { await process.WaitForExitAsync(controlClosed.Token); }
-            catch(OperationCanceledException) { StopProcess(process); throw; }
-            var error=await stderr;
-            if (process.ExitCode!=0) throw new InvalidOperationException(error.Trim());
-            return ArtistChanged(Artists.SaveVoice(artist.Id,label,variant,language,sample,activate));
-        } finally { File.Delete(sample); }
+        throw new ArgumentException("Generate a High quality audition or import an existing recording with its reference.");
     }
 
     void BindArtistVoices(JsonObject args)
