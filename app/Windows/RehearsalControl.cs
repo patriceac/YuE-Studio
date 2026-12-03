@@ -114,6 +114,7 @@ sealed partial class Studio
                 return await MixRehearsal(args);
             case "studio_artists": case "studio_save_artist": case "studio_artist_photo":
             case "studio_save_voice": case "studio_set_active_voice": case "studio_play_voice": case "studio_open_artists":
+            case "studio_delete_voice": case "studio_restore_voice":
                 return await ArtistCommand(tool,args);
             default: throw new ArgumentException("Unknown Studio tool.");
         }

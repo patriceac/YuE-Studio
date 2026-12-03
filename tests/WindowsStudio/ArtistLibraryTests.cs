@@ -56,6 +56,26 @@ public sealed class ArtistLibraryTests
         Assert.Equal(sample,File.ReadAllBytes(System.IO.Path.Combine(reopened.Media,profile.Sample)));
     }
 
+    [Fact]
+    public void DeleteClearsDefaultAndRestoreReopensTheSameVersion()
+    {
+        using var root = new TestDataRoot();
+        var library = new ArtistLibrary(root.Path);
+        var artist = library.Save("", "Li Jin", "artist", "female", "", []);
+        var saved = library.SaveVoice(artist.Id,"A","f3","fr",root.Sample,true).Voices.Single();
+
+        var deleted = library.SetDeleted(artist.Id,saved.Id,delete:true);
+        Assert.Null(deleted.ActiveVoice);
+        Assert.Throws<ArgumentException>(() => library.Voice(deleted,saved.Id));
+        Assert.True(library.Voice(deleted,saved.Id,includeDeleted:true).Deleted);
+        Assert.True(File.Exists(System.IO.Path.Combine(library.Media,saved.Sample)));
+
+        var reopened = new ArtistLibrary(root.Path);
+        var restored = reopened.SetDeleted(artist.Id,saved.Id,delete:false);
+        Assert.Null(restored.ActiveVoice);
+        Assert.Equal(saved,reopened.Voice(restored,saved.Id));
+    }
+
     sealed class TestDataRoot : IDisposable
     {
         internal string Path { get; } = Directory.CreateTempSubdirectory("yue-artist-tests-").FullName;

@@ -72,10 +72,10 @@ function renderArtists() {
     addField("Voice description", entry.description || "—");
     detail.append(fields);
     const voices = el("div", "artist-voices");
-    const ordered = [...entry.voices].sort((a,b) => Number(b.engine === "seed-vc-singing-v1") - Number(a.engine === "seed-vc-singing-v1"));
+    const ordered = entry.voices.filter(voice => !voice.deleted).sort((a,b) => Number(b.engine === "seed-vc-singing-v1") - Number(a.engine === "seed-vc-singing-v1"));
     const voice = ordered.find(item => item.id === (voiceSelection || entry.activeVoice)) || ordered[0];
     if (voice) {
-      if (entry.voices.length > 1) {
+      if (ordered.length > 1) {
         const picker = el("select");
         picker.setAttribute("aria-label", "Voice version");
         for (const item of ordered)
@@ -87,11 +87,33 @@ function renderArtists() {
       voices.append(button("▶ Play sample", () => playVoiceSample(voice.sample), "accent"));
       if (voice.id !== entry.activeVoice)
         voices.append(button("Use this voice", () => send("artist_command", {action:"studio_set_active_voice",artist:entry.id,version:voice.id})));
+      voices.append(button("Delete voice", () => askDeleteVoice(entry,voice), "artist-delete"));
     } else voices.append(el("span", "hint", "No saved voice yet."));
     detail.append(voices);
+    const deleted = entry.voices.filter(voice => voice.deleted);
+    if (deleted.length) {
+      const trash = el("details","artist-trash");
+      trash.append(el("summary","","Deleted voices"));
+      for (const voice of deleted) {
+        const row = el("div","artist-trash-row");
+        row.append(el("span","",voice.label),button("Restore", () => send("artist_command",
+          {action:"studio_restore_voice",artist:entry.id,version:voice.id})));
+        trash.append(row);
+      }
+      detail.append(trash);
+    }
     actions.append(button("Add voice version", () => openVoiceEditor(entry)));
   }
   detail.append(actions);
+}
+
+function askDeleteVoice(artist,voice) {
+  $("deleteVoicePrompt").textContent = "Move ‘"+voice.label+"’ by "+artist.name+" to Deleted voices?";
+  $("confirmDeleteVoice").onclick = () => {
+    $("voiceSample").pause();
+    send("artist_command", {action:"studio_delete_voice",dialog:"deleteVoice",artist:artist.id,version:voice.id});
+  };
+  show("deleteVoice");
 }
 
 function artistEditorType() {

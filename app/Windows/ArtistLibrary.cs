@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace YuEStudio;
 
 internal sealed record SavedVoice(string Id, string Label, string Variant, string Language, string Sample,
-    string Engine = "espeak-praat-v1", string? SourceTake = null, string? SourceTrack = null, string? Reference = null);
+    string Engine = "espeak-praat-v1", string? SourceTake = null, string? SourceTrack = null, string? Reference = null, bool Deleted = false);
 
 internal sealed record ArtistEntry(string Id, string Name, string Kind, string VoiceType, string Description,
     string? Photo, string[] Members, SavedVoice[] Voices, string? ActiveVoice);
@@ -126,11 +126,22 @@ internal sealed class ArtistLibrary
         return path;
     }
 
-    internal SavedVoice Voice(ArtistEntry artist, string? id)
+    internal SavedVoice Voice(ArtistEntry artist, string? id, bool includeDeleted = false)
     {
         id = string.IsNullOrWhiteSpace(id) ? artist.ActiveVoice : id;
-        return artist.Voices.FirstOrDefault(v => v.Id == id)
+        return artist.Voices.FirstOrDefault(v => v.Id == id && (includeDeleted || !v.Deleted))
             ?? throw new ArgumentException($"Choose a saved voice version for {artist.Name}.");
+    }
+
+    internal ArtistEntry SetDeleted(string key, string id, bool delete)
+    {
+        var entry = Find(key);
+        if (id.Length == 0) throw new ArgumentException("Select a voice version.");
+        var version = Voice(entry,id,includeDeleted:true);
+        return Put(entry with {
+            Voices = entry.Voices.Select(v => v.Id == version.Id ? v with { Deleted = delete } : v).ToArray(),
+            ActiveVoice = delete && entry.ActiveVoice == id ? null : entry.ActiveVoice
+        });
     }
 
     internal ArtistEntry SetActive(string key, string id)
