@@ -1,10 +1,34 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice-editor.css"><script defer src="rehearsal.js"></script><script defer src="voice-ranges.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><script defer src="voice-editor.js"></script><link rel="stylesheet" href="artists.css"></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice-editor.css"><script defer src="rehearsal.js"></script><script defer src="voice-ranges.js"></script><script defer src="compose-score.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><script defer src="voice-editor.js"></script><link rel="stylesheet" href="artists.css"></head><body>
 <header><strong class="studio-name">YuE Studio</strong><span id="hardware">Local studio</span><button type="button" class="accent small" id="artistsBtn">Artists</button><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
 <main><section class="pane compose"><h1>Compose</h1><form id="form">
 <div class="compose-fields">
 <label class="line"><b>Title</b><input id="title" placeholder="Choose from lyrics" maxlength="120"></label>
-<label class="line"><b>Style</b><input id="style" list="styles" required><datalist id="styles"><option>Atmospheric pop, warm female vocal, driving drums</option><option>Acoustic folk, intimate lead vocal and fingerpicked guitar</option></datalist></label>
+<div class="line">
+ <label for="style"><b>Style</b></label>
+ <div class="style-entry">
+  <input id="style" required>
+  <div class="presets" id="presets">
+   <button type="button" class="disclosure" id="presetToggle" aria-controls="stylePresets" aria-expanded="false">Style presets</button>
+   <div id="stylePresets" class="preset-list" role="group" aria-label="Style presets" hidden></div>
+  </div>
+ </div>
+</div>
+</div>
+<div class="line score-field">
+ <b id="scoreLabel">ABC score</b>
+ <div class="score-controls">
+  <div class="score-modes" role="group" aria-labelledby="scoreLabel" aria-describedby="scoreStatus">
+   <button type="button" id="newScore" aria-pressed="false">Generate new</button>
+   <button type="button" id="currentScore" aria-pressed="false">Use current</button>
+  </div>
+  <button type="button" class="disclosure" id="scoreToggle" aria-controls="scorebox" aria-expanded="false">Edit ABC</button>
+ </div>
+ <p id="scoreStatus" class="score-status" role="status"></p>
+</div>
+<div id="scorebox" hidden>
+ <div class="score-actions"><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
+ <label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label>
 </div>
 <div class="lyrichead">
  <label for="lyrics" id="lyricsLabel">Lyrics</label>
@@ -24,13 +48,8 @@
   <div id="singerChoices" class="singer-choices"></div>
  </div>
 </div>
-<div id="scorebox" hidden>
- <div class="score-actions"><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
- <label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label>
-</div>
 <div class="line instrumental-field"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Instrumental (no lyrics, music only)</label></div>
 <div class="render-actions">
- <div class="scorebar"><button type="button" id="scoreToggle" aria-expanded="false">ABC score</button></div>
  <div class="line quality-field"><b>Quality</b><div class="seg"><label><input type="radio" name="quality" value="draft" checked>Draft</label><label><input type="radio" name="quality" value="full">Full</label></div></div>
  <div class="line variation-field"><label for="batch"><b>Variations</b></label><div><select id="batch"></select> <small id="batchtext"></small></div></div>
  <div class="line seed-field"><b>Seed</b><div class="seed"><label><input type="radio" name="seedMode" value="random" checked> Random</label><label><input type="radio" name="seedMode" value="fixed"> Fixed</label><input type="number" id="seed" min="0" max="2147483647" value="831001"></div></div>
