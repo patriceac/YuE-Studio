@@ -45,6 +45,28 @@ public sealed class AstraScoreTests
         Assert.Contains("Light comes through the window", input[1].GetProperty("content").GetString());
     }
 
+    [Theory]
+    [MemberData(nameof(GeneratedAbcVariants))]
+    public async Task ComposePinsGeneratedTitleAndAcceptsOutputStartingAtMeter(string generatedAbc)
+    {
+        var handler = new FakeHandler(CompletedResponse(generatedAbc));
+        using var client = new HttpClient(handler);
+        var request = new JsonObject { ["abc"] = "", ["maxSeconds"] = 40 };
+
+        var result = await AstraScore.ComposeAsync(client, "test-key", request, CancellationToken.None);
+
+        Assert.Equal(NativeAbc, result);
+    }
+
+    public static IEnumerable<object[]> GeneratedAbcVariants()
+    {
+        var body = NativeAbc[NativeAbc.IndexOf("M:", StringComparison.Ordinal)..].TrimEnd('\n');
+        var lines = body.Split('\n').Select(line => line + "  ");
+        var crlf = string.Join("\r\n", lines) + "\r\n";
+        yield return new object[] { "```abc\r\nX:1\r\nT:Sing with me\r\n" + crlf + "```   " };
+        yield return new object[] { crlf };
+    }
+
     [Fact]
     public async Task SelectionIsPassedAsAnEndExclusiveBarClip()
     {

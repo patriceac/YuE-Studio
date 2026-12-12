@@ -11,9 +11,7 @@ internal static class AstraScore
     private static readonly Uri Endpoint = new("https://api.openai.com/v1/responses");
     private const string Model = "gpt-6.3-astra";
     private const string SystemPrompt = """
-        Write compelling, musically intentional YuE Studio scores. Return only raw ABC, no markdown or prose. Use this native header and voice shape (choose a suitable key and tempo):
-        X:1
-        T:
+        Write compelling, musically intentional YuE Studio scores. Return only raw ABC, no markdown or prose. Start at the meter (M:). Studio adds X:1 and a blank T: automatically. Copy the two V: definitions and voice labels exactly as shown. Choose a suitable meter, key and tempo:
         M:4/4
         L:1/32
         Q:1/4=88
@@ -104,10 +102,12 @@ internal static class AstraScore
                 var closing = abcText.LastIndexOf("```", StringComparison.Ordinal);
                 if (firstLine >= 0 && closing > firstLine) abcText = abcText[(firstLine + 1)..closing];
             }
-            abcText = abcText.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
             if (abcText.Contains(apiKey, StringComparison.Ordinal)) throw new InvalidOperationException("Astra returned content that could expose a secret, so the score was discarded.");
-            if (!abcText.StartsWith("X:1\nT:\n", StringComparison.Ordinal)) throw new InvalidOperationException("Astra did not return a native ABC score. Try again.");
-            return abcText;
+            // Studio owns the tune number and title. Keep all musical fields for native validation.
+            var lines = abcText.Replace('\r', '\n').Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            int meter = Array.FindIndex(lines, line => line.StartsWith("M:", StringComparison.Ordinal));
+            if (meter < 0) throw new InvalidOperationException("Astra returned a score without a meter. Try again.");
+            return "X:1\nT:\n" + string.Join("\n", lines, meter, lines.Length - meter);
         }
         catch (OperationCanceledException ex) when (token.IsCancellationRequested)
         {
