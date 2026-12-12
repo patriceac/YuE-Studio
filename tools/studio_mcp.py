@@ -37,7 +37,7 @@ source = {"source":string("Optional completed take audio.flac. Omit for the open
 assignment = schema({
     "start":{"type":"integer","minimum":0,"description":"First word index, inclusive."},
     "end":{"type":"integer","minimum":1,"description":"Word index after the selection."},
-    "artists":{"type":"array","uniqueItems":True,"items":artist["artist"],"description":"Exact singers for this range. Empty means no vocals."},
+    "artists":{"type":"array","uniqueItems":True,"items":string("Artist or group ID or exact name"),"description":"Groups expand to their current members. Empty means no vocals."},
 }, ["start","end","artists"])
 
 TOOLS = {
@@ -66,7 +66,7 @@ TOOLS = {
     "studio_play_voice": ("Play the saved voice sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
-    "studio_set_song": ("Open a song in the Lyrics editor. Enter lyrics as they should be sung.",
+    "studio_set_song": ("Open a song in the Lyrics editor. Artist labels such as 'JUN: ...' and group headings such as '[Chorus · UPEND]' assign the matching saved singers.",
                         schema({"title":sheet["title"], "style":sheet["style"], "lyrics":string("Plain lyrics with optional [Verse] headings."),
                                 "abc":string("Optional complete ABC score"),
                                 "instrumental":{"type":"boolean","description":"Music only. Lyrics may be empty."},
@@ -146,7 +146,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.13.1"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.13.2"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

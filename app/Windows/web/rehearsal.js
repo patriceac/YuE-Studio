@@ -9,10 +9,12 @@ const songForms = [
 const lyricInstruction = /^(?:whisper(?:ed|ing)?|spoken(?:[- ]word)?|softly|quietly|instrumental|solo|à mi-voix|murmur[ée]e?|parlé[- ]chanté|en harmonie)(?:\s|$)/i;
 const formOf = text => songForms.find(([pattern]) => pattern.test(text))?.[1];
 const foldCue = text => text.normalize("NFC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const togetherCue = /^(?:(?:chorus|refrain|verse|couplet|bridge|pont)(?: \d+)? )?(?:both|together|all|ensemble|tous|toutes|duo)$/i;
 
 function namedArtists(text, catalog) {
   const words = " " + foldCue(text) + " ";
-  return catalog.filter(a => words.includes(" " + foldCue(a.name) + " "));
+  const position=a=>words.indexOf(" " + foldCue(a.name) + " ");
+  return catalog.filter(a=>position(a)>=0).sort((a,b)=>position(a)-position(b));
 }
 
 function parseRehearsalSheet(text, catalog = []) {
@@ -58,7 +60,7 @@ function parseRehearsalSheet(text, catalog = []) {
     const metadata = /^(artist(?:s)?|artiste(?:s)?|vocals?|instructions?|direction(?:s)?)\s*[:：]\s*(.+)$/i.exec(line);
     if (metadata) { direction(metadata[2], /^(?:artist|vocal)/i.test(metadata[1])?"artist":"direction"); continue; }
     const speaker = /^([^[\]():：]{1,100})[:：]\s*(.*)$/.exec(line);
-    if (speaker && (namedArtists(speaker[1],catalog).length || /^[\p{Lu}][\p{Lu}\d .’'-]*$/u.test(speaker[1]))) {
+    if (speaker && (namedArtists(speaker[1],catalog).length || togetherCue.test(foldCue(speaker[1])) || /^[\p{Lu}][\p{Lu}\d .’'-]*$/u.test(speaker[1]))) {
       direction(speaker[1], "artist"); line = speaker[2];
     }
     // Brackets carry production notes. Parenthesised backing lyrics remain singable.
@@ -94,6 +96,9 @@ function parseRehearsalSheet(text, catalog = []) {
     if (phrase) {
       const hits=words.flatMap((line,i)=>!line.startsWith("[") && (" "+foldCue(line)+" ").includes(" "+phrase+" ") ? [i] : []);
       if (hits.length>1) {
+        const nextLine=words.findIndex((line,i)=>i>=item.offset&&line&&!line.startsWith("["));
+        if(!item.arrangement&&hits.includes(nextLine))
+          cue.occurrence={index:hits.indexOf(nextLine),count:hits.length};
         const formSections=sectionStarts.filter(s=>s.form===formOf(item.section));
         const last=/dernier|final|last/i.test(item.section);
         const scope=item.arrangement ? (last?formSections.at(-1):formSections[0]) :
@@ -121,7 +126,8 @@ function parseRehearsalSheet(text, catalog = []) {
       const references = namedArtists(unquoted, catalog);
       const names = [...new Set(references.flatMap(a=>a.kind==="group"
         ? (a.members||[]).map(id=>catalog.find(m=>m.id===id)?.name).filter(Boolean) : [a.name]))];
-      if (!names.length && item.type==="artist" && !formOf(unquoted) && !lyricInstruction.test(unquoted))
+      const together=!names.length&&togetherCue.test(foldCue(unquoted));
+      if (!names.length && !together && item.type==="artist" && !formOf(unquoted) && !lyricInstruction.test(unquoted))
         names.push(unquoted.trim());
       for (const name of names) performers.add(name);
       const quotes = [...sentence.matchAll(/[«“"]\s*(.+?)\s*[»”"]/g)].map(m=>m[1]);
@@ -143,7 +149,9 @@ function parseRehearsalSheet(text, catalog = []) {
       // "LÉNA, puis les trois" casts successive sung lines. Membership is resolved from the song's cast below.
       const sequence = /\b(?:puis|then)\b/i.exec(unquoted);
       const rest = /(?:un|1) temps de silence complet|one beat of (?:complete )?silence/i.test(unquoted);
-      if (rest && /dernier refrain|final chorus|last chorus/i.test(unquoted)) {
+      if (together && next) {
+        add(item,sentence,next,[],"ensemble",false,false);
+      } else if (rest && /dernier refrain|final chorus|last chorus/i.test(unquoted)) {
         const start = sectionStarts.filter(s=>s.form==="Chorus").at(-1);
         if (start) add({...item,section:start.label},sentence,firstWordLine(start.offset),[],"restBefore",false,false);
         else add(item,sentence,"",[],"direction",false,false);

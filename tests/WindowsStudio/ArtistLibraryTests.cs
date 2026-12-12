@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace YuEStudio;
@@ -22,6 +24,7 @@ public sealed class ArtistLibraryTests
         var saved = reopened.Find("LÉNA");
         Assert.Equal(artist.Id, saved.Id);
         Assert.Equal(artist.Id, Assert.Single(reopened.Find(firstGroup.Id).Members));
+        Assert.Equal(reopened.SingerIds("LÉNA"),reopened.SingerIds("UPEND"));
         Assert.Equal(artist.Id, Assert.Single(reopened.Find(secondGroup.Id).Members));
         Assert.Equal(changed.Voices[1].Id, reopened.Voice(saved, null).Id);
         Assert.Equal("f3", reopened.Voice(saved, seeded.Voices[0].Id).Variant);
@@ -127,5 +130,51 @@ public sealed class ArtistLibraryTests
         Assert.Equal(guide.Id,library.CompositionVoice(library.SetActive(artist.Id,guide.Id)).Id);
         artist = library.DeleteVoice(artist.Id,guide.Id);
         Assert.Equal("Ténor",library.CompositionVoice(artist).Label);
+    }
+
+    [Fact]
+    public void ConverterPreflightRejectsMissingConfigurationExecutableAndScript()
+    {
+        using var root = new TestDataRoot();
+        var config=System.IO.Path.Combine(root.Path,"singing-converter.json");
+        var missing=Assert.Throws<InvalidOperationException>(()=>ArtistLibrary.ValidateSingingConverter(root.Path));
+        Assert.Contains("Set up",missing.Message);
+
+        File.WriteAllText(config,"{");
+        var invalid=Assert.Throws<InvalidOperationException>(()=>ArtistLibrary.ValidateSingingConverter(root.Path));
+        Assert.Contains("configuration is invalid",invalid.Message);
+
+        var executable=System.IO.Path.Combine(root.Path,"converter.exe");
+        var script=System.IO.Path.Combine(root.Path,"render.py");
+        File.WriteAllText(config,JsonSerializer.Serialize(new[]{executable,script}));
+        var missingExecutable=Assert.Throws<InvalidOperationException>(()=>ArtistLibrary.ValidateSingingConverter(root.Path));
+        Assert.Contains("executable",missingExecutable.Message);
+
+        File.WriteAllText(executable,"");
+        var missingScript=Assert.Throws<InvalidOperationException>(()=>ArtistLibrary.ValidateSingingConverter(root.Path));
+        Assert.Contains("script",missingScript.Message);
+
+        File.WriteAllText(script,"# fixture only");
+        ArtistLibrary.ValidateSingingConverter(root.Path);
+    }
+
+    [Fact]
+    public void SourceSingerPreflightUsesRenderedLayerArtists()
+    {
+        var ranges=JsonNode.Parse("""[{"artists":["a","b"]},{"artists":["a"]},{"artists":[]}]""")!.AsArray();
+        var tracks=JsonNode.Parse("""[{"artist_voice":{"artist":"a"}},{"artist_voice":{"artist":"b"}},{"name":"Backing"}]""")!.AsArray();
+        Assert.Null(ArtistLibrary.MissingSourceSinger(ranges,tracks));
+
+        var changed=JsonNode.Parse("""[{"artists":["a","new-singer"]}]""")!.AsArray();
+        Assert.Equal("new-singer",ArtistLibrary.MissingSourceSinger(changed,tracks));
+    }
+
+    [Fact]
+    public void VoiceLabelIdentifiesGuideAndArtistRecordingEngines()
+    {
+        var guide=new SavedVoice("g","Warm","f3","fr","sample.wav");
+        var recording=new SavedVoice("v","Lena","f3","fr","sample.flac",Engine:"seed-vc-singing-v1");
+        Assert.Equal("Guide voice · Warm",ArtistLibrary.DisplayVoiceLabel(guide));
+        Assert.Equal("Lena",ArtistLibrary.DisplayVoiceLabel(recording));
     }
 }

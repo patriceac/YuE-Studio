@@ -67,6 +67,8 @@ function updateScoreControls() {
   else status = "Matching settings reuse this take’s arrangement.";
  } else if (notation.trim() && styleValue() !== scoreStyle) status = "Style changed. " + status;
  if ($("scoreStatus").textContent !== status) $("scoreStatus").textContent = status;
+ if(castBasis&&!$("voiceEditor").hidden&&$("voiceTable").dataset.source!==(formRequest().voice_source||""))
+  renderVoiceEditor();
 }
 
 function acceptScore() {
@@ -201,7 +203,7 @@ function reuseSong(s){
  const v=s.request;
  autoTitle="";$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";
  legacySheet=v.rehearsal_sheet||"";
- $("lyrics").value=(legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:v.authored_lyrics??v.lyrics)||"";
+ $("lyrics").value=(v.authored_lyrics??v.lyrics??(legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:""));
  $("assignVoices").checked=Array.isArray(v.voice_assignments);
  resetVoiceEditor($("lyrics").value,v.voice_assignments);
  castBasis=$("assignVoices").checked&&s.stage==="ready"?s.path:"";
@@ -507,9 +509,12 @@ function controlStudio(action, args) {
   if($("instrumental").checked)$("assignVoices").checked=false;
   $("title").value=args.title;$("style").value=args.style;
   legacySheet=action==="set_sheet"?args.sheet:"";
-  $("lyrics").value=legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:args.lyrics??"";
-  if(sameSong)updateVoiceLyrics();
-  else{castBasis="";$("assignVoices").checked=false;resetVoiceEditor($("lyrics").value);}
+  const text=legacySheet||args.lyrics||"";
+  if($("instrumental").checked||!importVoiceSheet(text)){
+   $("lyrics").value=legacySheet?parseRehearsalSheet(legacySheet,state.cast).lyrics:text;
+   if(sameSong)updateVoiceLyrics();
+   else{castBasis="";$("assignVoices").checked=false;resetVoiceEditor($("lyrics").value);}
+  }
   if(titleChanged||args.abc!==undefined)acceptScore();
   else applyStyleChange();
   showVoiceEditor();autoTitle="";persist();return {title:args.title};

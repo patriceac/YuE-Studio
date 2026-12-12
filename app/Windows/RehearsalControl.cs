@@ -166,8 +166,11 @@ sealed partial class Studio
     }
 
     JsonObject VoiceTake(string source)
+        => VoiceTake(source,out _);
+
+    JsonObject VoiceTake(string source, out string folder)
     {
-        var folder=SongDeletion.CompletedFolder(Library,SongDir(source));
+        folder=SongDeletion.CompletedFolder(Library,SongDir(source));
         var take=ReadJson(folder,"request.json");
         if (take["voice_assignments"] is not JsonArray || !File.Exists(Path.Combine(folder,"layers.json")))
             throw new ArgumentException("Choose a take rendered with Assign voices.");
@@ -180,9 +183,8 @@ sealed partial class Studio
             throw new ArgumentException("Read the lyric ranges and supply the lyrics and ranges to change.");
         foreach (var change in changes.OfType<JsonObject>()) {
             if (change["artists"] is not JsonArray names) throw new ArgumentException("Choose a singer list for every selected range.");
-            var ids=names.Select(n=>Artists.Find(n!.GetValue<string>())).ToArray();
-            if (ids.Any(a=>a.Kind!="artist")) throw new ArgumentException("Choose individual singers from Artists.");
-            change["artists"]=new JsonArray(ids.Select(a=>(JsonNode?)JsonValue.Create(a.Id)).ToArray());
+            var ids=names.SelectMany(n=>Artists.SingerIds(n!.GetValue<string>())).Distinct();
+            change["artists"]=new JsonArray(ids.Select(id=>(JsonNode?)JsonValue.Create(id)).ToArray());
         }
         var source=S(args,"source");
         if (source.Length==0) return await PageControl("assign_voices",args);
@@ -195,7 +197,16 @@ sealed partial class Studio
 
     Task<JsonNode> MixVoiceEdit(string source, string title, string lyrics, JsonNode ranges)
     {
-        if (S(VoiceTake(source),"lyrics")!=lyrics) throw new ArgumentException("The scored lyrics changed. Queue a new performance.");
+        var take=VoiceTake(source,out var folder);
+        if (S(take,"lyrics")!=lyrics) throw new ArgumentException("The scored lyrics changed. Queue a new performance.");
+        if (ranges is not JsonArray assignments) throw new ArgumentException("Choose singers for every lyric slice.");
+        var tracks=ReadJson(folder,"layers.json")["tracks"]?.AsArray()
+            ?? throw new ArgumentException("This take has no saved vocal tracks. Choose Generate new to include them.");
+        var missing=ArtistLibrary.MissingSourceSinger(assignments,tracks);
+        if (missing is not null) {
+            var name=Artists.Entries.FirstOrDefault(entry=>entry.Id==missing)?.Name ?? missing;
+            throw new ArgumentException($"This take has no recording for {name}. Choose Generate new to include them.");
+        }
         if (string.IsNullOrWhiteSpace(title))
             title=S(ReadJson(SongDir(source),"result.json"),"title")+" · Voice edit";
         return MixRehearsal(new JsonObject { ["source"]=source, ["title"]=title,

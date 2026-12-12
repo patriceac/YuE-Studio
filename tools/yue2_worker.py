@@ -623,6 +623,8 @@ def run_batch(batch):
     from yue2.protocol import CODEC_OFFSET, token_prefixes
     songs = list(batch)
     try:
+        for song in songs:
+            song.set_state(song.state, "preparing the YuE model")
         pipe, model = acquire_model()
         # The GPU is ours now: take along any songs of the same kind that queued meanwhile (a job
         # submitted during the model load, or while the GPU was busy) up to the batch limit.

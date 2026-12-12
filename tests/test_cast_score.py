@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "src"))
 import yue2_worker as worker
-from cast_score import ABC_HEADER, arrange
+from cast_score import ABC_HEADER, arrange, supplied_score
 from voice_assignments import compile_assignments
 
 
@@ -54,6 +54,43 @@ class CompositionCastTests(unittest.TestCase):
         self.assertEqual([n["midi"] for n in notes], [60,62,64,67])
         self.assertEqual([n["start"] for n in notes], [0.,.5,1.,1.5])
         self.assertEqual(score["duration"], 2.)
+
+    def test_pasted_abc_groups_all_notes_around_rests_and_preserves_exact_mapping(self):
+        lyrics="[Chorus]\nOne two three four"
+        abc=f"X:1\nT:\nM:4/4\nL:1/8\nQ:1/4=120\n{ABC_HEADER}\nK:C\nV: Vocal\n\"G\" C D z E G A B c|\nV: Ins\nZ|\n"
+        notes, _, _, _, _ = supplied_score(lyrics, abc, "")
+        segments=[(note["start"]+part["start"],part["duration"]) for note in notes for part in note["segments"]]
+        self.assertAlmostEqual(sum(duration for _,duration in segments),1.75)
+        self.assertAlmostEqual(max(start+duration for start,duration in segments),2.)
+        self.assertFalse(any(start < .75 and start+duration > .5 for start,duration in segments))
+        shared=[voice_range(0,4,"anne","bob")]
+        _, cast=arrange(dict(self.req,lyrics=lyrics,voice_assignments=shared),5,abc)
+        voices={track["artist_voice"]["artist"]:track for track in cast["tracks"]}
+        for lead, harmony in zip(voices["anne"]["notes"],voices["bob"]["notes"]):
+            self.assertEqual(len(lead["segments"]),len(harmony["segments"]))
+            self.assertTrue(all(a["midi"]%12!=b["midi"]%12 for a,b in zip(lead["segments"],harmony["segments"])))
+
+        even_lyrics="[Verse]\nOne two three four"
+        uneven=f"X:1\nT:\nM:4/4\nL:1/8\nQ:1/4=120\n{ABC_HEADER}\nK:C\nV: Vocal\nC D2 E G4|\nV: Ins\nZ|\n"
+        mapped, _, _, _, _ = supplied_score(even_lyrics, uneven, "")
+        self.assertEqual([note["start"] for note in mapped],[0.,.25,.75,1.])
+        self.assertEqual([note["duration"] for note in mapped],[.25,.5,.25,1.])
+
+    def test_shared_lines_use_chord_tones_and_unison_is_explicit(self):
+        _, score=arrange(self.req,5)
+        tracks={track["artist_voice"]["artist"]:track for track in score["tracks"]}
+        anne,bob=tracks["anne"]["notes"],tracks["bob"]["notes"]
+        self.assertEqual([note["midi"]%12 for note in anne[:2]],[note["midi"]%12 for note in bob[:2]])
+        self.assertNotEqual(anne[2]["midi"]%12,bob[2]["midi"]%12)
+        self.assertEqual({track["gain"] for track in score["tracks"]},{.28})
+        original_pan={artist:track["pan"] for artist,track in tracks.items()}
+        _, reordered=arrange(dict(self.req,cast_voices=list(reversed(self.req["cast_voices"]))),5)
+        self.assertEqual(original_pan,{track["artist_voice"]["artist"]:track["pan"] for track in reordered["tracks"]})
+        self.assertEqual(sorted(track["pan"] for track in reordered["tracks"]),[-.24,.24])
+
+        _, unison=arrange(dict(self.req,style=self.req["style"]+", unison"),5)
+        by_artist={track["artist_voice"]["artist"]:track for track in unison["tracks"]}
+        self.assertEqual(by_artist["anne"]["notes"][2]["midi"]%12,by_artist["bob"]["notes"][2]["midi"]%12)
 
     def test_refuses_unassigned_ranges_and_missing_artists(self):
         for ranges in ([voice_range(0,2,"anne"),voice_range(3,5,"bob")],

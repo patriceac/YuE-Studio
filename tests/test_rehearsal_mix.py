@@ -1,6 +1,8 @@
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import sys
 
 import numpy as np
@@ -8,9 +10,49 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from rehearsal_mix import render_take
+from rehearsal_singing import spoken_words
 
 
 class RehearsalMixTests(unittest.TestCase):
+    def test_singing_pronunciations_keep_explicit_phones_and_fall_back_per_language(self):
+        track = {"language":"fr", "notes":[{"syllable":"l'été"}, {"syllable":"l'été"},
+                  {"syllable":"la","phones":"la"}, {"syllable":"hey","language":"en-us"}]}
+        with tempfile.TemporaryDirectory() as folder, patch("rehearsal_singing.os") as system, \
+                patch("rehearsal_singing.subprocess.run") as run:
+            system.name = "nt"
+            sf.write(Path(folder)/"0.wav", np.full(2205,.25), 22050)
+            samples = spoken_words(track, folder, 22050)
+            items = json.loads(run.call_args.kwargs["input"])
+            self.assertEqual([(i["lang"],i["word"]) for i in items], [("fr","l'été"),("en","hey")])
+            self.assertEqual(list(samples), [("fr","l'été")])
+            run.side_effect = OSError()
+            self.assertEqual(spoken_words(track, folder, 22050), {})
+
+    def test_overlap_limit_survives_a_source_edit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tracks=[]
+            for name, artist in [("Band",None),("Anne","anne"),("Bob","bob"),("Cora","cora")]:
+                path=root/(name+".wav")
+                sf.write(path,np.full(8000,.125),8000,subtype="PCM_24")
+                track={"name":name,"path":str(path)}
+                if artist:
+                    track.update(artist_voice={"artist":artist,"name":name,"version":"v1"},guide={"gain":.28})
+                tracks.append(track)
+            lyrics="One two three"
+            ranges=[{"start":0,"end":3,"artists":["anne","bob","cora"]}]
+            first=render_take(root,"first",{"title":"A","lyrics":lyrics,"tracks":tracks,"anchors":{},
+                                             "voice_timeline":{"starts":[0.,.25,.5],"duration":1.},
+                                             "voice_assignments":ranges,"overlap_peak":.56})
+            layers=json.loads((root/"first"/"song1"/"layers.json").read_text(encoding="utf-8"))
+            self.assertEqual(layers["overlap_peak"],.56)
+            self.assertEqual(layers["automation"]["Anne"][-1],[0.,2/3])
+            later=render_take(root,"later",{"title":"B","source":first["path"],"lyrics":lyrics,
+                                             "voice_assignments":ranges})
+            before,_=sf.read(first["path"])
+            after,_=sf.read(later["path"])
+            np.testing.assert_array_equal(before,after)
+
     def test_exact_slice_edit_reuses_the_recorded_samples(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

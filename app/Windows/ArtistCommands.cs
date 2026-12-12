@@ -133,7 +133,7 @@ sealed partial class Studio
             throw new ArgumentException("Turn off Assign voices to queue an instrumental take.");
         var cast=new JsonArray();
         var labels=new List<string>();
-        foreach (var id in VoiceArtistIds(ranges)) {
+        foreach (var id in ArtistLibrary.VoiceArtistIds(ranges)) {
             var artist=Artists.Find(id);
             if (artist.Kind!="artist") throw new ArgumentException($"Choose individual singers for {artist.Name}.");
             var voice=Artists.CompositionVoice(artist);
@@ -142,16 +142,11 @@ sealed partial class Studio
             track["voice_type"]=artist.VoiceType;
             track["artist_voice"]!["selection"]=artist.ActiveVoice==voice.Id ? "active" : "take";
             cast.Add(track);
-            labels.Add(artist.Name+" · "+(voice.Engine=="espeak-praat-v1" ? "Guide voice · " : "")+voice.Label);
+            labels.Add(artist.Name+" · "+ArtistLibrary.DisplayVoiceLabel(voice));
         }
         if (cast.Count==0) throw new ArgumentException("Choose a singer for at least one slice.");
-        if (cast.Any(t=>t!["singing_reference"]!=null) && !File.Exists(Path.Combine(root,"singing-converter.json")))
-            throw new InvalidOperationException("Set up the local singing converter to use these artist recordings.");
+        if (cast.Any(t=>t!["singing_reference"]!=null)) ArtistLibrary.ValidateSingingConverter(root);
         request["cast_voices"]=cast;
         Post(new { @event="guidanceNotice", message="Singing this take: "+string.Join(", ",labels) });
     }
-
-    static IEnumerable<string> VoiceArtistIds(JsonArray ranges) =>
-        ranges.SelectMany(n=>n?["artists"] is JsonArray singers ? singers : throw new ArgumentException("Choose singers for every lyric slice."))
-              .Select(n=>n?.GetValue<string>() ?? throw new ArgumentException("Choose a saved artist.")).Distinct();
 }

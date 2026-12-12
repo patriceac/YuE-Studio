@@ -8,6 +8,27 @@ import tempfile
 
 import numpy as np
 import soundfile as sf
+from rehearsal_voice import active_spans
+
+
+def spoken_words(track, folder, rate):
+    """Use installed speech voices for consonants before pitching and converting the artist's part."""
+    if os.name != "nt":
+        return {}
+    gender = "Male" if track.get("voice_type")=="male" else "Female"
+    keys = dict.fromkeys((n.get("language",track.get("language","fr")).split("-")[0],n["syllable"])
+                         for n in track["notes"] if not n.get("phones"))
+    items = [dict(id=i,lang=lang,word=word,gender=gender) for i,(lang,word) in enumerate(keys)]
+    if not items:
+        return {}
+    try:
+        subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-File",
+                        Path(__file__).with_name("windows_guide.ps1"),folder,str(rate)],
+                       input=json.dumps(items).encode("ascii"),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),check=True,timeout=60)
+        return {key:sf.read(path)[0] for i,key in enumerate(keys) if (path:=Path(folder)/f"{i}.wav").exists()}
+    except (OSError,subprocess.SubprocessError,sf.LibsndfileError):
+        return {}
 
 
 def render_singing(singer, output, track, rate, frames):
@@ -26,7 +47,8 @@ def render_singing(singer, output, track, rate, frames):
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         guide=Path(temp) / "guide.wav"
         converted=Path(temp) / "converted.wav"
-        singer.write(guide, dict(track, gain=.28, pan=0), conversion_rate, round(frames*conversion_rate/rate))
+        singer.write(guide, dict(track, gain=.28, pan=0), conversion_rate, round(frames*conversion_rate/rate),
+                     pronunciations=spoken_words(track, temp, singer.rate))
         environment = os.environ.copy()
         for key, value in json.loads(environment.pop("YUE_STUDIO_CONVERTER_ENV", "{}")).items():
             if value is None:
@@ -50,14 +72,15 @@ def render_singing(singer, output, track, rate, frames):
     fade=max(1,round(.055*rate))
     slope=np.r_[np.linspace(0,1,fade),1.]
     for note in track["notes"]:
-        start=min(frames,round(note["start"]*rate))
-        end=min(frames,round((note["start"]+note["duration"])*rate))
-        left=max(0,start-fade)
-        right=min(frames,end+fade)
-        mask[left:start]=np.maximum(mask[left:start],slope[fade-(start-left):fade])
-        mask[start:end]=1.
-        tail=right-end
-        mask[end:right]=np.maximum(mask[end:right],1-slope[:tail])
+        for offset, finish in active_spans(note):
+            start=min(frames,round((note["start"]+offset)*rate))
+            end=min(frames,round((note["start"]+finish)*rate))
+            left=max(0,start-fade)
+            right=min(frames,end+fade)
+            mask[left:start]=np.maximum(mask[left:start],slope[fade-(start-left):fade])
+            mask[start:end]=1.
+            tail=right-end
+            mask[end:right]=np.maximum(mask[end:right],1-slope[:tail])
     wave*=mask
     wave*=track.get("gain",.15)/max(.001,np.max(np.abs(wave)))
     pan=track.get("pan",0)

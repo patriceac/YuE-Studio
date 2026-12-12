@@ -22,6 +22,7 @@ def render_take(library, run, request):
     timing_style = request.get("style", "")
     guidance = request.get("guidance")
     ranges = request.get("voice_assignments")
+    overlap_peak = request.get("overlap_peak")
     timeline = request.get("voice_timeline")
     lyrics = request.get("lyrics")
     voice_report = None
@@ -32,6 +33,8 @@ def render_take(library, run, request):
         if original.name != "audio.flac" or original.parents[2] != library:
             raise ValueError("Select a layered take in this library.")
         metadata = json.loads((original.parent / "layers.json").read_text(encoding="utf-8"))
+        if overlap_peak is None:
+            overlap_peak = metadata.get("overlap_peak")
         anchors, tracks = metadata["anchors"], metadata["tracks"]
         previous = json.loads((original.parent / "request.json").read_text(encoding="utf-8"))
         timing_style = request.get("style", metadata.get("timing_style", previous.get("sheet_style", "")))
@@ -78,7 +81,7 @@ def render_take(library, run, request):
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("Each track needs a distinct name.")
     if ranges is not None:
-        automation, voice_report = compile_assignments(lyrics, ranges, timeline, tracks)
+        automation, voice_report = compile_assignments(lyrics, ranges, timeline, tracks, overlap_peak)
     elif guidance:
         automation, report = compile_mix(guidance, anchors, tracks, timing_style)
         silences = [[cue["seconds"],cue["end"]] for cue in report["applied"] if cue["action"]=="silence"]
@@ -177,6 +180,7 @@ def render_take(library, run, request):
             (folder / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
         save("layers.json", {"anchors": anchors, "tracks": stored, "source": parent, "automation":automation,
                              "silences":silences, "timing_style":timing_style,
+                             **({"overlap_peak":overlap_peak} if overlap_peak is not None else {}),
                              **({"voice_timeline":timeline} if voice_report else {})})
         if voice_report:
             write_request = {**(previous if parent else {}), "lyrics":lyrics, "voice_assignments":ranges,

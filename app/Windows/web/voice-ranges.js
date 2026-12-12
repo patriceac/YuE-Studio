@@ -22,6 +22,35 @@ function emptyVoiceRanges(lines) {
  return end ? [{start:0,end,artists:null}] : [];
 }
 
+// Turn explicit artist headings, speaker labels and entrances into the same editable
+// word ranges as the checkboxes. Never guess which repetition an ambiguous cue means.
+function sheetVoiceRanges(sheet,catalog){
+ const ids=new Map(catalog.filter(a=>a.kind==="artist").map(a=>[a.name,a.id]));
+ if(!sheet.cast.some(name=>ids.has(name)))return null;
+ const lines=lyricLines(sheet.lyrics), count=lines.at(-1)?.end||0;
+ const tokens=text=>[...text.matchAll(lyricWord)].map(m=>m[0].toLocaleLowerCase());
+ const words=lines.flatMap(line=>tokens(line.text));
+ const changes=[];
+ for(const cue of sheet.cues){
+  if(!["set","join","ensemble"].includes(cue.action))continue;
+  const phrase=tokens(cue.at);
+  const hits=words.flatMap((word,i)=>word===phrase[0]&&phrase.every((w,j)=>words[i+j]===w)?[i]:[]);
+  const start=hits.length===1?hits[0]:hits.length===cue.occurrence?.count?hits[cue.occurrence.index]:undefined;
+  if(start===undefined)return emptyVoiceRanges(lines);
+  const artists=(cue.action==="ensemble"?sheet.cast:cue.artists).map(name=>ids.get(name));
+  changes.push({start,artists,join:cue.action==="join"});
+ }
+ const ranges=[];
+ let start=0, artists=null;
+ for(const change of changes.sort((a,b)=>a.start-b.start)){
+  if(change.start>start)ranges.push({start,end:change.start,artists});
+  start=change.start;
+  artists=change.artists.every(Boolean)?[...new Set([...(change.join&&artists||[]),...change.artists])]:null;
+ }
+ if(start<count)ranges.push({start,end:count,artists});
+ return ranges;
+}
+
 function changeVoiceRanges(ranges, updates, count, apply=(artists)=>artists) {
  let after=0;
  for(const {start,end,artists} of updates){
@@ -54,21 +83,39 @@ function voiceSlices(lines, ranges){
 }
 
 function rebaseVoiceRanges(previous,next,ranges){
- const signature=lines=>lines.map(l=>[...l.text.matchAll(lyricWord)].map(w=>w[0]).join(" ")).join("\n");
- if(signature(previous)===signature(next))return ranges;
- // Carry whole, uniquely matching lines over. Repeated lines and changed words need review.
- const find=(lines,text)=>lines.filter(l=>l.text===text);
- return next.flatMap(line=>{
-  const old=find(previous,line.text);
-  if(old.length!==1||find(next,line.text).length!==1)return [{start:line.start,end:line.end,artists:null}];
-  const shift=line.start-old[0].start;
-  return voiceSlices(old,ranges).map(({start,end,artists})=>({start:start+shift,end:end+shift,artists}));
+ const words=l=>[...l.text.matchAll(lyricWord)].map(w=>w[0]).join(" ");
+ const before=previous.map(words), after=next.map(words);
+ if(before.join(" ")===after.join(" "))return ranges;
+ // Match both sides of the edit by position. Identical choruses may have different singers.
+ let head=0, tail=0;
+ const common=Math.min(before.length,after.length);
+ while(head<common&&before[head]===after[head])head++;
+ while(head+tail<common&&before.at(-1-tail)===after.at(-1-tail))tail++;
+ return next.flatMap((line,i)=>{
+  const key=after[i];
+  let j=i;
+  if(i>=after.length-tail)j+=before.length-after.length;
+  else if(i>=head){
+   j=before.indexOf(key);
+   if(j<0||j!==before.lastIndexOf(key)||after.indexOf(key)!==after.lastIndexOf(key))
+    return [{start:line.start,end:line.end,artists:null}];
+  }
+  const shift=line.start-previous[j].start;
+  return voiceSlices([previous[j]],ranges).map(({start,end,artists})=>({start:start+shift,end:end+shift,artists}));
  });
 }
 
 function missingTakeSinger(take, assignments){
  const versions=take?.request?.voice_versions;
  return versions&&assignments.flatMap(r=>r.artists||[]).find(id=>!versions.some(v=>v.artist===id));
+}
+
+function singerLabel(artist,take){
+ const versions=take?.request?.voice_versions;
+ if(!versions)return artist?.voiceLabel||"Choose a saved voice in Artists";
+ const voice=versions.find(v=>v.artist===artist?.id);
+ if(!voice)return "No recording in this take. Choose Generate new to include this singer.";
+ return "Recorded in this take · "+(voice.engine==="espeak-praat-v1"?"Guide voice · ":"")+voice.label;
 }
 
 function voiceRevision(take, request){

@@ -11,6 +11,18 @@ function resetVoiceEditor(lyrics, ranges=null){
  editingVoiceLyrics=false;
 }
 
+function importVoiceSheet(text){
+ const parsed=parseRehearsalSheet(text,state.cast);
+ const ranges=sheetVoiceRanges(parsed,state.cast||[]);
+ if(!ranges?.length)return false;
+ legacySheet=text;castBasis="";
+ $("lyrics").value=parsed.lyrics;
+ $("assignVoices").checked=true;
+ $("instrumental").checked=false;
+ resetVoiceEditor(parsed.lyrics,ranges);
+ return true;
+}
+
 function updateVoiceLyrics(){
  const next=lyricText($("lyrics").value);
  if(next===voiceLyrics)return;
@@ -72,9 +84,11 @@ function updateSingerOverflow(){
 
 function renderVoiceEditor(){
  const slices=currentVoiceSlices(), catalog=voiceCatalog(), byId=new Map(catalog.map(a=>[a.id,a]));
+ const take=castBasis&&songs.get(formRequest().voice_source);
  voiceSelection??=slices.length?{start:slices[0].start,end:slices[0].end}:null;
  const {start,end}=voiceSelection||{};
  const table=$("voiceTable"), content=document.createDocumentFragment(), scroll=table.scrollTop;
+ table.dataset.source=take?.path||"";
  let section=null;
  for(const slice of slices){
   if(section!==slice.section){
@@ -102,8 +116,8 @@ function renderVoiceEditor(){
   if(slice.artists?.length)for(const id of slice.artists){
    const artist=byId.get(id);
    const chip=el("span","voice-chip"+voiceColor(id,catalog),artist?.name||"Missing artist");
-   chip.title=artist?.voiceLabel||"Choose a saved voice in Artists";
-   if(!artist?.hasVoice&&!songs.get(castBasis)?.request?.voice_versions?.some(v=>v.artist===id))
+   chip.title=singerLabel(artist,take);
+   if(take?.request?.voice_versions?!take.request.voice_versions.some(v=>v.artist===id):!artist?.hasVoice)
     chip.classList.add("voice-missing");
    chips.append(chip);
   }
@@ -121,27 +135,27 @@ function renderVoiceEditor(){
  const snippet=selected.map(s=>s.text).join(" ").replace(/[\p{P}\p{S}]+$/u,"");
  $("voiceSelection").title=snippet;
  $("voiceSelection").textContent="Singers for « "+snippet+" »";
- $("muteSlice").hidden=current.some(r=>r.artists?.length);
+ $("muteSlice").hidden=current.every(r=>r.artists?.length===0);
  const options=$("singerChoices"), focus=document.activeElement?.dataset.artist, left=options.scrollLeft;
- const singers=new Set(voiceRanges.flatMap(r=>r.artists||[]));
- const ordered=[...catalog.filter(a=>singers.has(a.id)),...catalog.filter(a=>!singers.has(a.id))];
  options.replaceChildren();
- for(const artist of ordered){
+ const groups=(state.cast||[]).filter(a=>a.kind==="group"&&a.members?.length);
+ for(const artist of [...catalog,...groups]){
+  const ids=artist.kind==="group"?artist.members:[artist.id];
   const label=el("label","singer-choice"+voiceColor(artist.id,catalog));
-  label.title=artist.voiceLabel||"Choose a saved voice in Artists";
+  label.title=artist.kind==="group"?ids.map(id=>byId.get(id)?.name).join(", "):singerLabel(artist,take);
   const input=document.createElement("input");input.type="checkbox";input.dataset.artist=artist.id;
-  const uses=current.filter(r=>r.artists?.includes(artist.id)).length;
-  input.checked=uses===current.length;input.indeterminate=uses>0&&!input.checked;
+  input.checked=current.every(r=>ids.every(id=>r.artists?.includes(id)));
+  input.indeterminate=!input.checked&&current.some(r=>ids.some(id=>r.artists?.includes(id)));
   input.onchange=()=>{
    const enabled=input.checked;
-   updateSelectedVoices([artist.id],([id],previous)=>{
-    const updated=enabled?[...new Set([...(previous||[]),id])]:previous?.filter(value=>value!==id);
+   updateSelectedVoices(ids,(members,previous)=>{
+    const updated=enabled?[...new Set([...(previous||[]),...members])]:previous?.filter(value=>!members.includes(value));
     return updated?.length?updated:null;
    });
   };
   label.append(input,el("span","",artist.name));options.append(label);
  }
- if(!ordered.length)options.append(button("Open Artists",()=>$("artistsBtn").click()));
+ if(!catalog.length)options.append(button("Open Artists",()=>$("artistsBtn").click()));
  options.scrollLeft=left;
  updateSingerOverflow();
  if(focus)[...options.querySelectorAll("input")].find(input=>input.dataset.artist===focus)?.focus({preventScroll:true});
@@ -184,13 +198,21 @@ function voiceProblem(request){
 }
 
 document.addEventListener("DOMContentLoaded",()=>{
- listen("lyrics","input",()=>{legacySheet="";updateVoiceLyrics()});
+ listen("lyrics","input",e=>{
+  legacySheet="";
+  if(e.inputType==="insertFromPaste"&&!$("instrumental").checked&&!voiceRanges.some(r=>r.artists)&&
+     importVoiceSheet($("lyrics").value))showVoiceEditor();
+  else updateVoiceLyrics();
+ });
  listen("instrumental","change",()=>{
   if($("instrumental").checked)$("assignVoices").checked=false;
   showVoiceEditor();persist();
  });
  listen("assignVoices","change",()=>{
-  if($("assignVoices").checked)$("instrumental").checked=false;
+  if($("assignVoices").checked){
+   $("instrumental").checked=false;
+   if(!voiceRanges.some(r=>r.artists))importVoiceSheet(legacySheet||$("lyrics").value);
+  }
   editingVoiceLyrics=false;
   showVoiceEditor();persist();
  });
@@ -198,7 +220,8 @@ document.addEventListener("DOMContentLoaded",()=>{
  click("muteSlice",()=>updateSelectedVoices([]));
  click("moreSingers",()=>{
   const choices=$("singerChoices"), end=choices.scrollWidth-choices.clientWidth;
-  choices.scrollTo({left:choices.scrollLeft>=end-2?0:Math.min(end,choices.scrollLeft+choices.clientWidth),behavior:"smooth"});
+  const page=choices.clientWidth+(parseFloat(getComputedStyle(choices).columnGap)||0);
+  choices.scrollTo({left:choices.scrollLeft>=end-2?0:Math.min(end,choices.scrollLeft+page),behavior:"smooth"});
  });
  new ResizeObserver(updateSingerOverflow).observe($("singerChoices"));
  new ResizeObserver(revealVoiceSelection).observe($("voiceTable"));

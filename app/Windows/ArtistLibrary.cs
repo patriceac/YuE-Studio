@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace YuEStudio;
 
@@ -15,6 +16,41 @@ internal sealed class ArtistLibrary
     readonly List<ArtistEntry> entries;
     internal string Media { get; }
     internal IReadOnlyList<ArtistEntry> Entries => entries;
+
+    internal static string DisplayVoiceLabel(SavedVoice voice) =>
+        (voice.Engine=="espeak-praat-v1" ? "Guide voice · " : "")+voice.Label;
+
+    internal static void ValidateSingingConverter(string root)
+    {
+        var config=Path.Combine(root,"singing-converter.json");
+        if (!File.Exists(config))
+            throw new InvalidOperationException("Set up the local singing converter to use these artist recordings.");
+
+        string[]? command;
+        try { command=JsonSerializer.Deserialize<string[]>(File.ReadAllText(config)); }
+        catch (JsonException ex) {
+            throw new InvalidOperationException("The singing converter configuration is invalid. Update singing-converter.json and try again.",ex);
+        }
+        if (command is not {Length:>0} || command.Any(string.IsNullOrWhiteSpace) || !Path.IsPathFullyQualified(command[0]))
+            throw new InvalidOperationException("The singing converter configuration must start with an absolute executable path.");
+        if (!File.Exists(command[0]))
+            throw new InvalidOperationException("The singing converter executable is missing. Update its path in singing-converter.json.");
+        foreach (var part in command.Skip(1))
+            if (part.EndsWith(".py",StringComparison.OrdinalIgnoreCase) && Path.IsPathFullyQualified(part) && !File.Exists(part))
+                throw new InvalidOperationException("The singing converter script is missing. Update its path in singing-converter.json.");
+    }
+
+    internal static IEnumerable<string> VoiceArtistIds(JsonArray ranges) =>
+        ranges.SelectMany(n=>n?["artists"] is JsonArray singers ? singers : throw new ArgumentException("Choose singers for every lyric slice."))
+              .Select(n=>n?.GetValue<string>() ?? throw new ArgumentException("Choose a saved artist.")).Distinct();
+
+    internal static string? MissingSourceSinger(JsonArray ranges, JsonArray tracks)
+    {
+        var available=tracks.OfType<JsonObject>()
+            .Select(track=>track["artist_voice"] is JsonObject voice ? voice["artist"]?.GetValue<string>() : null)
+            .Where(id=>!string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
+        return VoiceArtistIds(ranges).FirstOrDefault(id=>!available.Contains(id));
+    }
 
     internal ArtistLibrary(string root)
     {
@@ -36,6 +72,13 @@ internal sealed class ArtistLibrary
     internal ArtistEntry Find(string key) =>
         entries.FirstOrDefault(e => e.Id == key || string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Artist or group '{key}' was not found.");
+
+    internal string[] SingerIds(string key)
+    {
+        var entry=Find(key);
+        if (entry.Kind=="artist") return [entry.Id];
+        return entry.Members.Length>0 ? entry.Members : throw new ArgumentException($"Add members to {entry.Name} first.");
+    }
 
     internal ArtistEntry Save(string id, string name, string kind, string voiceType, string description, string[] members)
     {
