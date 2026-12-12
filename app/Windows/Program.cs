@@ -47,7 +47,7 @@ sealed partial class Studio : Form
     string Tool(string name) => Path.Combine(app,"engine","tools",name + ".py");
     bool Installed(string component) => File.Exists(Python) && File.Exists(Path.Combine(models,".studio-" + component + "-v1"))
         && (component != "sheetsage" || File.Exists(Path.Combine(root,"sheetsage-runtime","Scripts","python.exe")));
-    bool Busy => installing || writing || transcribing || pendingSubmitIds.Count != 0 || working.Count != 0 || mixing.Count != 0;
+    bool Busy => installing || writing || transcribing || composingScore || pendingSubmitIds.Count != 0 || working.Count != 0 || mixing.Count != 0;
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
 
     public Studio()
@@ -138,6 +138,7 @@ sealed partial class Studio : Form
             RedirectStandardOutput=true, RedirectStandardError=true, StandardInputEncoding=new UTF8Encoding(false),
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8 };
         foreach (var arg in args) info.ArgumentList.Add(arg);
+        info.Environment.Remove("OPENAI_API_KEY");
         // The separately installed singing converter uses the same caches in Studio and when run directly.
         info.Environment["YUE_STUDIO_CONVERTER_ENV"]=JsonSerializer.Serialize(
             new[]{"HF_HOME","XDG_CACHE_HOME","TORCH_HOME","PYTHONPATH"}.ToDictionary(k=>k,k=>Environment.GetEnvironmentVariable(k)));

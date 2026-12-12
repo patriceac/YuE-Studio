@@ -47,8 +47,10 @@ class RehearsalMixTests(unittest.TestCase):
             layers=json.loads((root/"first"/"song1"/"layers.json").read_text(encoding="utf-8"))
             self.assertEqual(layers["overlap_peak"],.56)
             self.assertEqual(layers["automation"]["Anne"][-1],[0.,2/3])
+            (root/"first"/"song1"/"score.abc").write_text("original score")
             later=render_take(root,"later",{"title":"B","source":first["path"],"lyrics":lyrics,
                                              "voice_assignments":ranges})
+            self.assertEqual((root/"later"/"song1"/"score.abc").read_text(),"original score")
             before,_=sf.read(first["path"])
             after,_=sf.read(later["path"])
             np.testing.assert_array_equal(before,after)

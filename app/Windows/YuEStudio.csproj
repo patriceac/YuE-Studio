@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>YuEStudio</AssemblyName>
-    <Version>0.13.2</Version>
+    <Version>0.14.0</Version>
     <ApplicationIcon>web/studio.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
@@ -18,6 +18,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47"/>
     <Content Include="web/**/*;setup.ps1" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../../tools/score_editor.py;../../tools/score_music.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../tools/windows_guide.ps1" Link="engine/tools/windows_guide.ps1" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../src/yue2/**/*.py" Link="engine/src/yue2/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../tools/yue2_worker.py;../../tools/studio_worker_job.py;../../tools/download_models.py;../../tools/transcribe_sheetsage.py;../../tools/studio_assist.py;../../tools/discover_phone.py;../../tools/windows_setup.py;../../tools/rehearsal_mix.py;../../tools/rehearsal_cues.py;../../tools/rehearsal_voice.py;../../tools/rehearsal_singing.py;../../tools/studio_mcp.py" Link="engine/tools/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>

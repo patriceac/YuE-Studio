@@ -66,6 +66,21 @@ TOOLS = {
     "studio_play_voice": ("Play the saved voice sample in Studio. Omit version to play the active voice.",
         schema({**artist, **version}, ["artist"])),
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
+    "studio_score": ("Preview or edit a two-voice ABC score without changing the open song. Use take to recover "
+                     "the melody and backing of a library track, or sketch for a local draft from lyrics. "
+                     "Only generate sends the supplied prompt, music and lyrics to GPT-6.3 Astra Max. "
+                     "Return the validated ABC, bars, chords and timed notes. Apply with studio_set_song.",
+                     schema({"action":{"enum":["inspect","take","sketch","generate","transpose","key","meter",
+                                               "tempo","note","chord","duplicate","delete","replace"]},
+                             "abc":string("Native ABC. Omit for a new score."),"source":string("Library audio.flac for take"),
+                             "prompt":string("Musical direction for Astra"),"style":sheet["style"],"lyrics":string("Sung words"),
+                             "maxSeconds":{"type":"integer","minimum":1,"maximum":360},"instrumental":{"type":"boolean"},
+                             "start":{"type":"integer","minimum":0,"description":"First bar, zero-based"},
+                             "end":{"type":"integer","minimum":1,"description":"Exclusive end bar"},
+                             "replacement":string("Complete native clip"),"semitones":{"type":"integer"},
+                             "bpm":{"type":"integer"},"meter":string("Time signature"),"key":string("ABC key"),
+                             "track":{"enum":["Vocal","Ins"]},"index":{"type":"integer"},"midi":{"type":"integer"},
+                             "bar":{"type":"integer"},"name":string("Chord at start of bar")},["action"])),
     "studio_set_song": ("Open a song in the Lyrics editor. Artist labels such as 'JUN: ...' and group headings such as '[Chorus · UPEND]' assign the matching saved singers.",
                         schema({"title":sheet["title"], "style":sheet["style"], "lyrics":string("Plain lyrics with optional [Verse] headings."),
                                 "abc":string("Optional complete ABC score"),
@@ -146,7 +161,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.13.2"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.14.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

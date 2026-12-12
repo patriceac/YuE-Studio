@@ -183,6 +183,11 @@ def render_take(library, run, request):
                              **({"overlap_peak":overlap_peak} if overlap_peak is not None else {}),
                              **({"voice_timeline":timeline} if voice_report else {})})
         if voice_report:
+            if parent:
+                # Voice-only remixes still use the same music, even after deleting the source.
+                for name in ("score.abc", "cast-score.json"):
+                    if (original.parent / name).is_file():
+                        shutil.copyfile(original.parent / name, folder / name)
             write_request = {**(previous if parent else {}), "lyrics":lyrics, "voice_assignments":ranges,
                              "voice_ranges":voice_report,
                              "voice_versions":[t["artist_voice"] for t in stored if t.get("artist_voice")]}

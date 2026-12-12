@@ -10,7 +10,9 @@ The Windows worker uses the original BF16 model weights and FP32 waveform decode
 
 In a source checkout, the app keeps its Python runtimes, caches, downloaded models, songs and WebView2 profile in `.studio-local` at the repository root. A standalone installation uses `data` inside the chosen installation folder. Set `YUE_STUDIO_HOME` to choose another data location before launching.
 
-**Assign voices (Windows 0.12).** In Compose, enable **Assign voices**, select a line or highlight words, and check the singers for that selection. Every slice displays its exact cast. Mark an unsung slice with **No vocals**. Click **Lyrics** to edit the words, then review any slices that need a cast. The switch is optional and ordinary generation starts with it off.
+**ABC scores.** The Windows `studio_score` tool can read a saved take, sketch a melody from lyrics, change notes, chords, tempo, key or meter, and revise complete bars. It returns validated ABC without changing the open song. Only the `generate` action sends your prompt, style, lyrics, score and bar range to GPT-6.3 Astra at maximum reasoning effort. This uses the OpenAI API and can incur charges. Voice recordings and song audio stay on your machine.
+
+**Assign voices.** In Compose, enable **Assign voices**, select a line or highlight words, and check the singers for that selection. Every slice displays its exact cast. Mark an unsung slice with **No vocals**. Click **Lyrics** to edit the words, then review any slices that need a cast. The switch is optional and ordinary generation starts with it off.
 
 **Add to queue** renders the checked artists on individual tracks over a YuE backing. Studio uses the saved active voice for each artist, or their first saved singing voice if no voice is active. Each take stores the saved voice versions and the scored word boundaries. Choose **Reuse**, change the singers for a slice, and add it to the queue with the same music settings to mix the saved recordings again.
 

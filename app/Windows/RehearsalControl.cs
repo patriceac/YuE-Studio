@@ -76,6 +76,11 @@ sealed partial class Studio
     {
         switch (tool) {
             case "studio_status": return await PageControl("status");
+            case "studio_score":
+                if (S(args,"action") is not ("generate" or "inspect" or "take" or "sketch" or "transpose" or "tempo"
+                    or "key" or "meter" or "note" or "chord" or "duplicate" or "delete" or "replace"))
+                    throw new ArgumentException("Choose a score operation.");
+                return await ScoreOperation(args);
             case "studio_set_song":
                 foreach (var key in new[]{"lyrics","title","style"})
                     if (string.IsNullOrWhiteSpace(S(args,key)) &&

@@ -81,6 +81,8 @@ sealed partial class Studio
             case "setup": Setup(S(msg,"component")); break;
             case "cancelSetup": if (installing) StopProcess(auxiliary); break;
             case "assist": Assist(msg); break;
+            case "score": await ScoreCommand(msg); break;
+            case "score_cancel": scoreWork?.Cancel(); break;
             case "abc":
                 using (var d=new OpenFileDialog{Filter="ABC score|*.abc;*.txt|All files|*.*"})
                     if (d.ShowDialog(this)==DialogResult.OK) Post(new { @event="abc", text=File.ReadAllText(d.FileName) });
