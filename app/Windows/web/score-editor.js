@@ -124,9 +124,10 @@ const scoreEditor = (() => {
   if(player.playing){pause();return}
   if(!await validate()||!draft.score)return;
   try{
-   await player.play(draft.score,draft.from,draft.until,loop,draft.position);
-   if(dialog.open)playButton();
+   const started=player.play(draft.score,draft.from,draft.until,loop,draft.position);
+   playButton();await started;
   }catch(error){message(error.message,true)}
+  finally{if(dialog.open)playButton()}
  }
  function seek(seconds){
   const resume=player.playing;
@@ -216,7 +217,7 @@ const scoreEditor = (() => {
   }
   if(Number($("length").value)<cap)$("length").value=cap;
   acceptScore();persist();showVoiceEditor();
-  dialog.close();
+  dismiss();
  }
  async function compose(){
   if(pending){if(pending.action==="generate")cancel();return}
@@ -230,13 +231,14 @@ const scoreEditor = (() => {
   draft.apply(result,"generate");$("scoreContinue").checked=false;
   render();tab(false);
  }
- click("openScoreEditor",()=>open());
- click("scoreBack",()=>dialog.close());
- listen("scoreEditor","cancel",e=>{if(pending){e.preventDefault();cancel()}});
- listen("scoreEditor","close",()=>{
+ function dismiss(){
   cancel();player.dispose();
   if(dialog.contains($("notice")))document.body.append($("notice"));
- });
+  dialog.close();
+ }
+ click("openScoreEditor",()=>open());
+ click("scoreBack",dismiss);
+ listen("scoreEditor","cancel",e=>{e.preventDefault();if(pending)cancel();else dismiss()});
  click("scoreNotation",()=>tab(true));
  click("scoreArrangement",async()=>{if(await validate())tab(false)});
  click("scoreSketch",async()=>{

@@ -9,7 +9,7 @@ globalThis.ScorePreview = class ScorePreview {
     this.position = 0; this.generation = 0; this.disposed = false;
   }
 
-  get playing() { return Boolean(this.playback); }
+  get playing() { return Boolean(this.playback || this.starting); }
   get time() { return this.playback ? this._at(this.context.currentTime) : this.position; }
 
   async play(score, from = 0, until = score.duration, loop = false, position = from) {
@@ -30,7 +30,11 @@ globalThis.ScorePreview = class ScorePreview {
     notes.sort((a, b) => a.start - b.start || a.end - b.end);
 
     const context = this._audio();
-    if (context.state === "suspended") await context.resume();
+    if (context.state === "suspended") {
+      this.starting = true;
+      try { await context.resume(); }
+      finally { if (generation === this.generation) this.starting = false; }
+    }
     if (generation !== this.generation || this.disposed) return;
     this.playback = {from, until, length: until - from, notes, loop: Boolean(loop),
       started: context.currentTime - (this.position - from), cycle: 0, index: 0};
@@ -39,7 +43,7 @@ globalThis.ScorePreview = class ScorePreview {
   }
 
   pause() {
-    if (!this.playback) { ++this.generation; return this.position; }
+    if (!this.playback) { this.starting = false; ++this.generation; return this.position; }
     this.position = this._at(this.context.currentTime);
     ++this.generation;
     this._halt(0.008);
@@ -161,6 +165,7 @@ globalThis.ScorePreview = class ScorePreview {
   }
 
   _halt(fade) {
+    this.starting = false;
     if (this.timer !== null) globalThis.clearInterval(this.timer);
     this.timer = null;
     this.playback = null;

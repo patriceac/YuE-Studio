@@ -66,6 +66,8 @@
 #scoreStart,#scoreText { display:flex; flex-direction:column; gap:calc(20 * var(--su)) }
 #scoreStart { border:1px solid var(--se-line); border-radius:calc(10 * var(--su)); align-items:center; justify-content:center; color:#c1c1c4 }
 #scoreStart strong { font-size:1.4em; color:white }
+#scoreEditor[aria-busy="true"] #scoreStart > * { display:none }
+#scoreEditor[aria-busy="true"] #scoreStart::before { content:"Preparing score…" }
 #scoreSketch { color:var(--se-gold); border-color:#8e723f }
 #scoreABC { resize:none; flex:1; font:calc(19 * var(--su))/1.48 Consolas,monospace; padding:1em; background:#1b1c1e }
 .se-source { gap:calc(16 * var(--su)) }

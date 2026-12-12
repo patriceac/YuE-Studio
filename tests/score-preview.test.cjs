@@ -116,6 +116,22 @@ test("clips notes to the selection, mutes live, and pauses without leaving voice
   assert.equal(disposedContext.closed, true);
 });
 
+test("pausing while the audio device wakes prevents a late start", async () => {
+  const {ScorePreview, intervals} = makePreviewContext();
+  const preview = new ScorePreview(), context = preview._audio();
+  let wake;
+  context.state = "suspended";
+  context.resume = () => new Promise(resolve => {wake = resolve});
+  const start = preview.play({duration:3, tracks:{Ins:[]}});
+  assert.equal(preview.playing, true);
+  preview.pause();
+  wake();
+  await start;
+  assert.equal(preview.playing, false);
+  assert.equal(intervals.size, 0);
+  await preview.dispose();
+});
+
 test("loops clipped notes on the selected range and ends naturally", async () => {
   const {ScorePreview, intervals} = makePreviewContext();
   const preview = new ScorePreview();
