@@ -1,10 +1,9 @@
 .studio-name{margin-right:auto;font-size:1.35rem}
 .compose-fields,.render-actions{display:contents}
-.lyric-tools,.voice-switch,.score-actions{display:flex;align-items:center;gap:12px}
+.lyric-tools,.voice-switch{display:flex;align-items:center;gap:12px}
 .voice-switch{white-space:nowrap;cursor:pointer}
 .voice-switch .switch{margin:0}
 .voice-menu-action{display:none}
-.score-actions{margin-bottom:8px}
 
 .assigning-voices{
   --voice-ui:clamp(14px,1.43vw,22px);
@@ -31,8 +30,7 @@
 .assigning-voices .voice-switch .switch{width:62px;height:33px;border:0;background:#ffb73e}
 .assigning-voices .voice-switch .switch:after{width:24px;height:24px;top:4px;left:auto;right:5px;background:white}
 .assigning-voices .instrumental-field,
-.assigning-voices #batchtext,
-.assigning-voices #scorebox[hidden]~.render-actions .seed-field{display:none}
+.assigning-voices #batchtext{display:none}
 
 #voiceEditor{margin-top:-4px;display:flex;flex-direction:column;flex:1 0 auto}
 .voice-table{height:135px;flex:1 0 135px;overflow:auto;border:1px solid #636467;border-radius:9px;background:#191a1c}
@@ -77,9 +75,7 @@
 .assigning-voices .render-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 26px;margin-top:auto;padding-top:12px}
 .assigning-voices .render-actions .line{display:flex;align-items:center;gap:18px;border-left:1px solid #515254;padding-left:28px}
 .assigning-voices .render-actions .line b{font-weight:400}
-.assigning-voices .scorebar{border:0;padding:0;margin:0}
-.assigning-voices #scoreToggle{padding:8px 17px;border:1px solid #67686b;background:#242527;font-size:.88em}
-.assigning-voices #scoreToggle[aria-expanded="true"]{border-color:var(--amber)}
+.assigning-voices #openScoreEditor{padding:8px 17px;border:1px solid #67686b;background:#242527;font-size:.88em}
 .assigning-voices .quality-field .seg label{min-width:75px;font-size:.86em;padding-block:7px}
 .assigning-voices .quality-field .seg label:has(:checked){background:#ffb73e;color:#191410}
 .assigning-voices .variation-field select{min-width:94px}

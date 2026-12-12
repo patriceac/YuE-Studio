@@ -12,12 +12,12 @@ globalThis.ScorePreview = class ScorePreview {
   get playing() { return Boolean(this.playback); }
   get time() { return this.playback ? this._at(this.context.currentTime) : this.position; }
 
-  async play(score, from = 0, until = score.duration, loop = false) {
+  async play(score, from = 0, until = score.duration, loop = false, position = from) {
     if (this.disposed) throw new Error("ScorePreview is disposed");
     const generation = ++this.generation, duration = score.duration;
     this._halt(0.008);
     from = Math.max(0, Math.min(duration, from)); until = Math.max(from, Math.min(duration, until));
-    this.position = from;
+    this.position = position >= from && position < until ? position : from;
     if (until <= from) { this.position = until; return; }
 
     const notes = [];
@@ -32,7 +32,8 @@ globalThis.ScorePreview = class ScorePreview {
     const context = this._audio();
     if (context.state === "suspended") await context.resume();
     if (generation !== this.generation || this.disposed) return;
-    this.playback = {from, until, length: until - from, notes, loop: Boolean(loop), started: context.currentTime, cycle: 0, index: 0};
+    this.playback = {from, until, length: until - from, notes, loop: Boolean(loop),
+      started: context.currentTime - (this.position - from), cycle: 0, index: 0};
     this._tick();
     this.timer = globalThis.setInterval(() => this._tick(), 25);
   }

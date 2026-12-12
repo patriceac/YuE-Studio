@@ -128,6 +128,12 @@ test("loops clipped notes on the selected range and ends naturally", async () =>
   assert.equal(audio.sources[1].stops[0], 1);
   preview.stop();
 
+  await preview.play({duration:3, tracks:{Ins:[]}}, 1.5, 2, true, 1.75);
+  assert.equal(preview.time, 1.75);
+  audio.currentTime += 0.375;
+  assert.equal(preview.time, 1.625);
+  preview.stop();
+
   let ended = 0;
   const endingPreview = new ScorePreview(undefined, () => ended++);
   await endingPreview.play({duration: 0.4, tracks: {Ins: []}}, 0, 0.4, false);

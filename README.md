@@ -10,7 +10,9 @@ The Windows worker uses the original BF16 model weights and FP32 waveform decode
 
 In a source checkout, the app keeps its Python runtimes, caches, downloaded models, songs and WebView2 profile in `.studio-local` at the repository root. A standalone installation uses `data` inside the chosen installation folder. Set `YUE_STUDIO_HOME` to choose another data location before launching.
 
-**ABC scores.** The Windows `studio_score` tool can read a saved take, sketch a melody from lyrics, change notes, chords, tempo, key or meter, and revise complete bars. It returns validated ABC without changing the open song. Only the `generate` action sends your prompt, style, lyrics, score and bar range to GPT-6.3 Astra at maximum reasoning effort. This uses the OpenAI API and can incur charges. Voice recordings and song audio stay on your machine.
+**Score editor.** Open **Score editor** in Compose or **Edit score** on a saved take. Sketch from lyrics, import ABC or start with **Hum** or **Transcribe** in the notation tab. Drag a note vertically to change its pitch. Drag across bar numbers or click a section to loop, duplicate, delete or rewrite it. **Use in song** applies the score to Compose and keeps your singer assignments. Playback previews the notes with synthesized tones. Add the song to the queue to hear your singers.
+
+**Ask Astra.** Only **Generate** in the editor or the `studio_score` tool’s `generate` action sends the prompt, style, lyrics, score and optional bar range to GPT-6.3 Astra at maximum reasoning effort. This uses the OpenAI API and can incur charges. Recordings stay local. Studio reads `OPENAI_API_KEY` from the local Studio data folder’s `.env.local` file or the process environment. Local editing and playback work without an API key.
 
 **Assign voices.** In Compose, enable **Assign voices**, select a line or highlight words, and check the singers for that selection. Every slice displays its exact cast. Mark an unsung slice with **No vocals**. Click **Lyrics** to edit the words, then review any slices that need a cast. The switch is optional and ordinary generation starts with it off.
 

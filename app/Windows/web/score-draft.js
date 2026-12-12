@@ -27,13 +27,14 @@ globalThis.ScoreDraft = class ScoreDraft {
  }
 
  apply(score, action) {
-  if (score.abc === this.abc) return;
+  if ((score?.abc || "") === this.abc) return;
   this.past.push(this.snapshot());
   if (this.past.length > 32) this.past.shift();
   this.future.length = 0;
   const previous = this.range;
   this.score = score;
-  if (action === "duplicate" && previous) this.select(previous.end, 2*previous.end - previous.start);
+  if (!score) this.select();
+  else if (action === "duplicate" && previous) this.select(previous.end, 2*previous.end - previous.start);
   else if (action === "delete" && previous) {
    this.select();
    this.position = this.at(Math.min(previous.start, score.bars.length - 1));

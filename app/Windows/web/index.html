@@ -1,5 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice-editor.css"><script defer src="rehearsal.js"></script><script defer src="voice-ranges.js"></script><script defer src="compose-score.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><script defer src="voice-editor.js"></script><link rel="stylesheet" href="artists.css"></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://artists.yue.local; media-src 'self' https://songs.yue.local https://artists.yue.local blob:; object-src 'none'; base-uri 'none'"><title>YuE Studio</title><link rel="icon" href="studio.ico"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice-editor.css"><script defer src="rehearsal.js"></script><script defer src="voice-ranges.js"></script><script defer src="compose-score.js"></script><script defer src="studio.js"></script><script defer src="artists.js"></script><script defer src="voice-editor.js"></script><link rel="stylesheet" href="artists.css">
+<link rel="stylesheet" href="score-editor.css"><link rel="stylesheet" href="score-grid.css">
+<script defer src="score-draft.js"></script><script defer src="score-preview.js"></script><script defer src="score-grid.js"></script><script defer src="score-editor.js"></script>
+</head><body>
 <header><strong class="studio-name">YuE Studio</strong><span id="hardware">Local studio</span><button type="button" class="accent small" id="artistsBtn">Artists</button><button class="gear icon" id="settingsBtn" title="Settings" aria-label="Settings">&#xE713;</button></header>
 <main><section class="pane compose"><h1>Compose</h1><form id="form">
 <div class="compose-fields">
@@ -22,14 +25,11 @@
    <button type="button" id="newScore" aria-pressed="false">Generate new</button>
    <button type="button" id="currentScore" aria-pressed="false">Use current</button>
   </div>
-  <button type="button" class="disclosure" id="scoreToggle" aria-controls="scorebox" aria-expanded="false">Edit ABC</button>
+  <button type="button" id="openScoreEditor" aria-haspopup="dialog" aria-controls="scoreEditor">Score editor</button>
  </div>
  <p id="scoreStatus" class="score-status" role="status"></p>
 </div>
-<div id="scorebox" hidden>
- <div class="score-actions"><button type="button" id="import"><i>&#xE898;</i> Import</button><button type="button" id="hum"><i>&#xE720;</i> Hum</button><button type="button" id="transcribe"><i>&#xE9D9;</i> Transcribe</button></div>
- <label>ABC notation<textarea id="abc" rows="4" spellcheck="false"></textarea></label><label><input id="abcOpen" type="checkbox"> Continue from this opening</label>
-</div>
+<textarea id="abc" hidden></textarea><input id="abcOpen" type="checkbox" hidden>
 <div class="lyrichead">
  <label for="lyrics" id="lyricsLabel">Lyrics</label>
  <button type="button" id="editVoiceLyrics" title="Edit lyrics" aria-label="Edit lyrics" hidden>Lyrics</button>
@@ -114,7 +114,57 @@
 <div class="actions"><button id="installSheet">Install transcription</button><button id="installWriter">Install local writer</button><button id="cancelSetup" hidden>Cancel install</button></div><div id="setupStatus" role="status"></div>
 <h3>Activity log</h3><pre id="log"></pre><div class="actions"><button id="copyLog">Copy log</button><button id="clearLog">Clear log</button><button id="openLib">Open songs folder</button></div></dialog>
 <dialog id="writer"><h2>Write lyrics</h2><label>What should the song be about?<textarea id="theme" rows="4"></textarea></label><p>The local writer uses your style and title. Applying the result replaces the current lyrics.</p><div class="actions"><button data-close>Cancel</button><button id="doWrite" class="accent">Write</button></div></dialog>
-<dialog id="scoreView"><h2>Song score</h2><textarea id="shownScore" readonly rows="15"></textarea><div class="actions"><button id="copyScore">Copy</button><button data-close>Close</button></div></dialog>
+<dialog id="scoreEditor" aria-labelledby="scoreEditorTitle" autofocus>
+ <div class="se-top">
+  <button id="scoreBack" title="Close without applying edits" aria-label="Return to Compose"><svg viewBox="0 0 32 32"><path d="M5 16h24M16 5 5 16l11 11"/></svg><strong>YuE Studio</strong></button>
+  <span class="se-divider"></span><span id="scoreEditorTitle">Score editor</span><svg class="se-chevron" viewBox="0 0 12 20"><path d="m2 2 8 8-8 8"/></svg>
+  <span id="scoreTitle"></span>
+  <button id="scoreUndo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 32 32"><path d="M12 5 5 12l7 7M5 12h14a8 8 0 0 1 0 16h-5"/></svg></button>
+  <button id="scoreRedo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 32 32"><path d="m20 5 7 7-7 7M27 12H13a8 8 0 0 0 0 16h5"/></svg></button>
+  <span class="se-divider"></span>
+  <button id="scoreImport">Import</button><button id="scoreExport">Export</button>
+  <button class="se-primary" id="scoreUse">Use in song</button>
+ </div>
+ <div class="se-toolbar">
+  <div class="se-tabs" role="tablist" aria-label="Score view">
+   <button id="scoreArrangement" role="tab" aria-controls="scoreTimeline" aria-selected="true">Arrangement</button>
+   <button id="scoreNotation" role="tab" aria-controls="scoreText" aria-selected="false">ABC notation</button>
+  </div>
+  <label class="se-select"><select id="scoreTempo" aria-label="Tempo"></select></label>
+  <label class="se-select"><select id="scoreMeter" aria-label="Time signature"></select></label>
+  <label class="se-select"><select id="scoreKey" aria-label="Key"></select></label>
+  <div class="se-transpose"><button id="scoreDown" title="Transpose down a semitone" aria-label="Transpose down a semitone">−</button><button id="scoreUp" title="Transpose up a semitone" aria-label="Transpose up a semitone">+</button></div>
+ </div>
+ <div class="se-stage">
+  <div id="scoreTimeline" role="tabpanel" aria-labelledby="scoreArrangement">
+   <div id="scoreGrid" hidden></div>
+   <div id="scoreStart"><strong>Start a score</strong><span>Import ABC, write notation or describe your music to Astra.</span><button id="scoreSketch">Sketch from lyrics</button></div>
+  </div>
+  <div id="scoreText" role="tabpanel" aria-labelledby="scoreNotation" hidden>
+   <textarea id="scoreABC" aria-label="ABC notation" spellcheck="false" wrap="off" placeholder="Paste or write a YuE ABC score with Vocal and Ins parts."></textarea>
+   <div class="se-source"><button id="hum"><i>&#xE720;</i> Hum</button><button id="transcribe"><i>&#xE9D9;</i> Transcribe</button><button id="copyScore">Copy ABC</button>
+    <label><input id="scoreContinue" type="checkbox"> Continue from this opening</label>
+    <button id="scoreRevert">Revert text</button>
+   </div>
+  </div>
+ </div>
+ <div class="se-transport">
+  <button id="scoreRewind" title="Back to start" aria-label="Back to start"><svg viewBox="0 0 32 32"><path d="M6 6v20"/><path fill="currentColor" stroke="none" d="M26 5 9 16l17 11z"/></svg></button>
+  <button id="scorePlay" class="se-primary" title="Play (Space)" aria-label="Play"><svg viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M10 5v22l18-11z"/></svg></button>
+  <button id="scoreLoop" aria-pressed="false" title="Loop playback" aria-label="Loop playback"><svg viewBox="0 0 32 32"><path d="M3 19a9 9 0 0 1 9-12h13m-4-3 4 3-4 3M29 13a9 9 0 0 1-9 12H7m4-3-4 3 4 3"/></svg></button>
+  <span class="se-divider"></span><span id="scoreClock">0:00 / 0:00</span>
+  <button id="scoreRange" title="Clear bar selection"></button><span class="se-divider"></span>
+  <button id="scoreDuplicate" title="Duplicate selected bars (Ctrl+D)"><svg viewBox="0 0 32 32"><rect x="4" y="10" width="17" height="18" rx="3"/><path d="M11 7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-1"/></svg>Duplicate</button>
+  <button id="scoreDelete" title="Delete selected bars (Del)"><svg viewBox="0 0 32 32"><path d="M5 7h22M8 7l1 18a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3l1-18M12 7V4h8v3m-6 6v10m4-10v10"/></svg>Delete</button>
+ </div>
+ <div class="se-astra">
+  <div class="se-heading"><svg viewBox="0 0 44 44" aria-hidden="true"><path id="scoreSpark" d="M16 13c2 11 4 13 15 15-11 2-13 4-15 15C14 32 12 30 1 28c11-2 13-4 15-15zM33 1c1 7 3 9 10 10-7 1-9 3-10 10-1-7-3-9-10-10 7-1 9-3 10-10z"/></svg><strong>Ask Astra</strong><span>GPT-6.3 Astra · Max</span></div>
+  <div class="se-prompt"><input id="scorePrompt" aria-label="Ask Astra" placeholder="Describe the music you want or a change to this score." autocomplete="off">
+   <button class="se-primary" id="scoreGenerate" title="Send the prompt, style, lyrics and score to OpenAI. API charges may apply."><svg viewBox="0 0 44 44" aria-hidden="true"><use href="#scoreSpark"/></svg><span>Generate</span></button>
+  </div>
+  <div id="scoreMessage" role="status">Changes stay here until you use them in your song.</div>
+ </div>
+</dialog>
 <dialog id="recorder"><h2>Hum a melody</h2><p>Record 2–30 seconds of melody.</p><p id="recStatus" role="status"></p><div class="actions"><button id="record">Record</button><button id="finishRecording" disabled>Use recording</button><button id="cancelRecording">Cancel</button></div></dialog>
 <dialog id="transcription"><h2>Transcribe melody</h2><p id="sourceAudio"></p><select id="task"><option value="melody-full">Full melody</option><option value="melody-vocal">Vocal melody</option></select><p id="transStatus" role="status"></p><textarea id="transScore" rows="8" placeholder="Review the transcribed ABC score"></textarea><label><input id="continueHum" type="checkbox"> Continue from this opening</label><div class="actions"><button id="startTrans">Transcribe</button><button id="applyTrans">Use score</button><button id="closeTrans">Cancel</button></div></dialog>
 </body></html>

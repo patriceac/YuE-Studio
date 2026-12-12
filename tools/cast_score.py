@@ -68,7 +68,7 @@ def backing_score(bars, sections, tempo, meter, ticks, rng):
     return "\n".join(lines)+"\n"
 
 
-def generated_score(lyrics, style, seed):
+def generated_score(lyrics, style, seed, instrumental=False):
     music = style
     bpm = re.search(r"\b(\d+(?:[.,]\d+)?)\s*bpm\b", music, re.I)
     tempo = round(float(bpm[1].replace(",", "."))) if bpm else 100
@@ -83,6 +83,10 @@ def generated_score(lyrics, style, seed):
     progression = rng.choice((("G","D","Em","C"), ("C","Am","F","G"), ("G","Em","C","D")))
     if re.search(r"\b(?:minor|mineur)\b", style, re.I):
         progression = ("Am","F","C","G")
+    if instrumental:
+        bars = [progression[i % len(progression)] for i in range(8)]
+        duration = 8 * ticks * tick
+        return [], backing_score(bars, {}, tempo, signature, ticks, rng), duration, tempo, signature
     cursor, phrases, sections, last_section = 0, [], {}, None
     for section, words in lines_of(lyrics):
         if section != last_section:

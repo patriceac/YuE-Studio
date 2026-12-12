@@ -82,11 +82,6 @@ function applyStyleChange() {
  previousStyle = style;
 }
 
-function setScoreEditor(open) {
- $("scorebox").hidden = !open;
- $("scoreToggle").setAttribute("aria-expanded", open);
-}
-
 function persist(){
  const d=Object.fromEntries(fields.map(k=>[k,$(k).value]));
  Object.assign(d,{voiceBasis:castBasis,voiceRanges,voiceSelection,sheet:legacySheet,assignVoices:$("assignVoices").checked,
@@ -100,8 +95,6 @@ function persist(){
  updateScoreControls();
 }
 listen("style", "input", applyStyleChange);
-listen("abc", "input", acceptScore);
-listen("abcOpen", "input", acceptScore);
 for (const [id, mode] of [["newScore", "new"], ["currentScore", "current"]]) {
  click(id, () => {
   scoreMode = mode;
@@ -113,7 +106,7 @@ listen("form","input",persist);
 for(const key of ["cot","length","theme"])listen(key,"input",persist);
 persist();
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
-click("settingsBtn",()=>show("settings"));click("scoreToggle",()=>setScoreEditor($("scorebox").hidden));
+click("settingsBtn",()=>show("settings"));
 
 const stylePresets = [
  ["Piano ballad", 72, "Piano ballad", "intimate lead vocal, felt piano and soft strings"],
@@ -199,7 +192,7 @@ function formRequest(){
  return request;
 }
 
-function reuseSong(s){
+function reuseSong(s,explain=true){
  const v=s.request;
  autoTitle="";$("title").value=s.title||"";$("style").value=v.sheet_style??v.style??"";
  legacySheet=v.rehearsal_sheet||"";
@@ -217,7 +210,7 @@ function reuseSong(s){
  if(s.quality!=="mix")choose("quality",s.quality);
  if(v.seed!=null){$("seed").value=v.seed;choose("seedMode","fixed")}
  else choose("seedMode","random");
- if(castBasis){
+ if(castBasis&&explain){
   notice("Change who sings a slice and add to queue to reuse this performance.");
  }
  if(s.stage==="ready")selectSong(s);
@@ -257,7 +250,7 @@ click("stopAll",()=>send("stop"));
 function requireComponent(component){if(state[component])return true;show("settings");$("setupStatus").textContent=component==="writer"?"Install the optional local BF16 writing model to write lyrics.":"Install transcription to use SheetSage2.";return false}
 click("writeBtn",()=>{if(requireComponent("writer"))show("writer")});
 click("doWrite",()=>{close("writer");writingDraft=formRequest();send("assist",{action:"lyrics",theme:$("theme").value,title:$("title").value===autoTitle?"":$("title").value,style:$("style").value})});
-click("import",()=>send("abc"));click("transcribe",()=>{if(requireComponent("sheetsage"))send("audio")});
+click("transcribe",()=>{if(requireComponent("sheetsage"))send("audio")});
 click("hum",()=>{if(requireComponent("sheetsage")){$("recStatus").textContent="";show("recorder")}});
 click("record",async()=>{
  const id=++recordingId;
@@ -291,7 +284,10 @@ listen("recorder","close",()=>{
 });
 click("cancelRecording",()=>close("recorder"));
 click("startTrans",()=>{if(!source)return;transcriptionRunning=true;$("startTrans").disabled=true;send("transcribe",{id:source.id,task:$("task").value});$("transStatus").textContent="Starting transcription…"});
-click("applyTrans",()=>{if(!$("transScore").value.trim())return;$("abc").value=$("transScore").value;$("abcOpen").checked=$("continueHum").checked;$("cot").value="melody";acceptScore();setScoreEditor(true);persist();close("transcription")});
+click("applyTrans",()=>{
+ if(!$("transScore").value.trim())return;
+ close("transcription");scoreEditor.transcription($("transScore").value,$("continueHum").checked);
+});
 $("transcription").addEventListener("close",()=>{if(transcriptionRunning)send("transcribe_cancel",{id:source.id});transcriptionRunning=false;source=null});click("closeTrans",()=>close("transcription"));
 function merge(path,update){const s={...(songs.get(path)||{}),...update,path};songs.set(path,s);return s}
 let playOnce=false;
@@ -407,10 +403,9 @@ function row(s){
  if(s.stage==="ready"&&(s.quality==="mix"||s.request?.voice_assignments||s.request?.guidance?.mode==="layered"))m.append(button("Keep this voice",()=>send("artist_take",{path:s.path})));
  if(s.stage==="ready")m.append(button("Open folder",()=>send("folder",{path:s.path}),"voice-menu-action"),deleteButton(s,"voice-menu-action"));
  if(s.stage==="ready"&&s.quality==="draft")m.append(button("Render full quality",()=>rerender(s),"voice-menu-action"));
- if(s.score)m.append(button("View score",()=>{$("shownScore").value=s.score;show("scoreView")}));
+ if(s.score)m.append(button("Edit score",()=>scoreEditor.open(s)));
  if(s.stage==="ready"&&s.quality==="full")m.append(button("Render again",()=>rerender(s)));wrap.append(m)}return wrap
 }
-click("copyScore",()=>navigator.clipboard.writeText($("shownScore").value));
 function active(s){const a=el("article","active"),top=el("div","activeTop");top.append(el("div","tile","♬"),caption(s),button("×  Cancel",()=>send("cancel",{path:s.path})));a.append(top);
  a.dataset.path=s.path;
  const names=["planning","tokens","synth","decode"],step=names.indexOf(s.stage),bar=el("div","steps");
@@ -481,7 +476,7 @@ function receive(m){
    writingDraft=null;
   }
   break;
- case "abc":$("abc").value=m.text;$("abcOpen").checked=false;if($("cot").value==="off")$("cot").value="melody";acceptScore();setScoreEditor(true);persist();break;
+ case "score":scoreEditor.receive(m);break;
  case "picked":source=m;$("sourceAudio").textContent=m.name;$("transStatus").textContent="";$("transScore").value="";$("continueHum").checked=m.hum;$("task").value=m.hum?"melody-vocal":"melody-full";$("startTrans").disabled=false;show("transcription");break;
  case "transcribe":if(source?.id!==m.id)break;$("transStatus").textContent=m.message||m.detail||m.stage;if(["failed","done","cancelled"].includes(m.stage)){transcriptionRunning=false;$("startTrans").disabled=false}if(m.abc)$("transScore").value=m.abc;break;
  }
@@ -559,7 +554,7 @@ function controlStudio(action, args) {
  }
  if(action==="play_voice"){playVoiceSample(args.sample);return {sample:args.sample}}
  if(action==="release_voice"){releaseArtistAudio(artistMedia(args.sample));return {}}
- if(action==="pause"){audio.pause();$("voiceSample").pause();return {playing:false}}
+ if(action==="pause"){audio.pause();$("voiceSample").pause();scoreEditor.pause();return {playing:false}}
  if(action==="play"){
   const song=songs.get(args.path);
   if(!song?.url||song.stage!=="ready")return {error:"Choose a completed take."};

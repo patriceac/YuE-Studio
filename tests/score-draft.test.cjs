@@ -20,3 +20,13 @@ test("bar edits and undo restore the selected phrase and its playback position",
  draft.apply(score("shorter",[0,2],4),"delete");
  assert.deepEqual([draft.position,draft.range,draft.future.length],[2,null,0]);
 });
+
+test("clearing the notation starts fresh and undo restores the previous passage", () => {
+ const score = {abc:"original",bars:[{start:0},{start:2}],duration:4};
+ const draft = new ScoreDraft(score);
+ draft.select(1,2);
+ draft.apply(null,"clear");
+ assert.deepEqual([draft.abc,draft.range,draft.position],["",null,0]);
+ draft.travel();
+ assert.deepEqual([draft.score,draft.from,draft.until],[score,2,4]);
+});

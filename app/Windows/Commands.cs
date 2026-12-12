@@ -83,10 +83,6 @@ sealed partial class Studio
             case "assist": Assist(msg); break;
             case "score": await ScoreCommand(msg); break;
             case "score_cancel": scoreWork?.Cancel(); break;
-            case "abc":
-                using (var d=new OpenFileDialog{Filter="ABC score|*.abc;*.txt|All files|*.*"})
-                    if (d.ShowDialog(this)==DialogResult.OK) Post(new { @event="abc", text=File.ReadAllText(d.FileName) });
-                break;
             case "audio":
                 using (var d=new OpenFileDialog{Filter="Audio|*.wav;*.flac;*.mp3;*.m4a;*.ogg;*.opus;*.webm;*.aac;*.aiff;*.wma|All files|*.*"})
                     if(d.ShowDialog(this)==DialogResult.OK) Pick(d.FileName,false);

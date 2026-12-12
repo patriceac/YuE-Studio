@@ -98,7 +98,8 @@ def place_melody(score, notes):
 def music_edit(request):
     action = request["action"]
     if action == "sketch":
-        notes, abc, *_ = generated_score(request["lyrics"], request.get("style",""), request.get("seed",0))
+        notes, abc, *_ = generated_score(request.get("lyrics",""), request.get("style",""), request.get("seed",0),
+                                         instrumental=request.get("instrumental",False))
         score = parse_abc(abc)
         place_melody(score, notes)
     else:
