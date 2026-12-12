@@ -15,6 +15,9 @@ internal static class SongDeletion
     internal static bool IsCompleted(string folder) =>
         File.Exists(Path.Combine(folder, "audio.flac")) && File.Exists(Path.Combine(folder, "result.json"));
 
+    internal static bool HasSavedRender(string folder) =>
+        IsCompleted(folder) || File.Exists(Path.Combine(folder, "draft.flac"));
+
     internal static string LibraryFolder(string library, string folder)
     {
         var fullPath = Path.GetFullPath(folder);

@@ -30,7 +30,15 @@ function showVoiceEditor(){
  $("editVoiceLyrics").hidden=!enabled;
  $("editVoiceLyrics").textContent=editingVoiceLyrics?"Done editing":"Lyrics";
  $("editVoiceLyrics").setAttribute("aria-label",editingVoiceLyrics?"Done editing lyrics":"Edit lyrics");
- if(open)renderVoiceEditor();
+ if(open){
+  renderVoiceEditor();
+  revealVoiceSelection();
+ }
+}
+
+function revealVoiceSelection(){
+ const rows=$("voiceTable").querySelectorAll(".current");
+ rows[0]?.scrollIntoView({block:rows.length>1?"center":"nearest",container:"nearest"});
 }
 
 function showVoiceRange(range, focus=false){
@@ -111,7 +119,8 @@ function renderVoiceEditor(){
  if(!selected.length)return;
  const current=voiceRanges.filter(range=>range.start<end&&range.end>start);
  const snippet=selected.map(s=>s.text).join(" ").replace(/[\p{P}\p{S}]+$/u,"");
- $("voiceSelection").textContent="Singers for « "+(snippet.length>75?snippet.slice(0,72)+"…":snippet)+" »";
+ $("voiceSelection").title=snippet;
+ $("voiceSelection").textContent="Singers for « "+snippet+" »";
  $("muteSlice").hidden=current.some(r=>r.artists?.length);
  const options=$("singerChoices"), focus=document.activeElement?.dataset.artist, left=options.scrollLeft;
  const singers=new Set(voiceRanges.flatMap(r=>r.artists||[]));
@@ -132,7 +141,7 @@ function renderVoiceEditor(){
   };
   label.append(input,el("span","",artist.name));options.append(label);
  }
- if(!ordered.length)options.append(button("Open Artists",()=>show("artists")));
+ if(!ordered.length)options.append(button("Open Artists",()=>$("artistsBtn").click()));
  options.scrollLeft=left;
  updateSingerOverflow();
  if(focus)[...options.querySelectorAll("input")].find(input=>input.dataset.artist===focus)?.focus({preventScroll:true});
@@ -160,7 +169,10 @@ function voiceProblem(request){
  const slices=voiceSlices(lyricLines(request.lyrics),request.voice_assignments);
  const missing=slices.find(slice=>slice.artists===null);
  if(missing)return "Choose singers or No vocals for « "+missing.text+" ».";
- if(!request.voice_source){
+ if(request.voice_source){
+  const missing=missingTakeSinger(songs.get(request.voice_source),request.voice_assignments);
+  if(missing)return "This take has no recording for "+(voiceCatalog().find(a=>a.id===missing)?.name||"that singer")+". Choose Generate new to include them.";
+ }else{
   const catalog=voiceCatalog(), missingVoice=slices.find(s=>s.artists?.some(id=>!catalog.some(a=>a.id===id&&a.hasVoice)));
   if(missingVoice){
    const id=missingVoice.artists.find(id=>!catalog.some(a=>a.id===id&&a.hasVoice));
@@ -172,7 +184,11 @@ function voiceProblem(request){
 }
 
 document.addEventListener("DOMContentLoaded",()=>{
- listen("lyrics","input",updateVoiceLyrics);
+ listen("lyrics","input",()=>{legacySheet="";updateVoiceLyrics()});
+ listen("instrumental","change",()=>{
+  if($("instrumental").checked)$("assignVoices").checked=false;
+  showVoiceEditor();persist();
+ });
  listen("assignVoices","change",()=>{
   if($("assignVoices").checked)$("instrumental").checked=false;
   editingVoiceLyrics=false;
@@ -185,6 +201,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   choices.scrollTo({left:choices.scrollLeft>=end-2?0:Math.min(end,choices.scrollLeft+choices.clientWidth),behavior:"smooth"});
  });
  new ResizeObserver(updateSingerOverflow).observe($("singerChoices"));
+ new ResizeObserver(revealVoiceSelection).observe($("voiceTable"));
  listen("voiceTable","mouseup",readVoiceSelection);
  listen("voiceTable","keyup",e=>{if(e.shiftKey&&e.key.startsWith("Arrow"))readVoiceSelection(e)});
  showVoiceEditor();

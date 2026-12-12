@@ -34,8 +34,8 @@
 .assigning-voices #batchtext,
 .assigning-voices #scorebox[hidden]~.render-actions .seed-field{display:none}
 
-#voiceEditor{margin-top:-4px}
-.voice-table{max-height:49vh;overflow:auto;border:1px solid #636467;border-radius:9px;background:#191a1c}
+#voiceEditor{margin-top:-4px;display:flex;flex-direction:column;flex:1 0 auto}
+.voice-table{height:135px;flex:1 0 135px;overflow:auto;border:1px solid #636467;border-radius:9px;background:#191a1c}
 .voice-row{display:grid;grid-template-columns:56.7% minmax(0,1fr);min-height:51px;border-bottom:1px solid #4b4c4e}
 .voice-row:last-child{border-bottom:0}
 .voice-row>*,.voice-chips{min-width:0;padding:7px 20px;display:block;align-content:center}
@@ -59,7 +59,7 @@
 .voice-muted{color:#b5b5b7}
 .voice-picker{padding:8px 17px 18px;margin-top:16px;border:1px solid #5b5c5e;border-radius:9px;background:#202123}
 .voice-selection{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:27px;margin-bottom:10px}
-.voice-selection strong{font-weight:500;overflow-wrap:anywhere}
+.voice-selection strong{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .voice-picker-actions{display:flex;gap:6px}
 .voice-picker-actions button{font-size:.77em;padding:3px 8px;white-space:nowrap}
 .singer-choices{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 48px)/4);gap:16px;overflow-x:auto;scrollbar-width:none}
@@ -95,9 +95,11 @@
 .assigning-voices .songrow{border:1px solid #66676a;background:#202123;border-radius:8px;padding:7px 11px 7px 15px;min-height:56px}
 .assigning-voices .songrow .tile{width:41px;height:38px;border-radius:6px;font-size:25px}
 .assigning-voices .songrow .caption strong{font-size:20px;font-weight:500}
-.assigning-voices #completed .caption small,.assigning-voices #completed .song-secondary{display:none}
+.assigning-voices #completed .caption small:not(.limit-warning),.assigning-voices #completed .song-secondary{display:none}
+.assigning-voices #completed .limit-warning{font-size:.85rem}
+.assigning-voices #completed .song-actions{max-width:none;flex-wrap:nowrap}
 .assigning-voices .voice-menu-action{display:inline-block}
-.assigning-voices .song-actions>.song-play,.assigning-voices .song-actions>.song-more{background:transparent;border:0;padding:4px 9px;font-size:24px}
+.assigning-voices .song-actions :is(.song-play,.song-more){background:transparent;border:0;padding:4px 9px;font-size:24px}
 .assigning-voices footer{min-height:95px;padding:16px 31px;gap:19px}
 .assigning-voices footer .cover{height:54px;width:57px;border:1px solid #66676a}
 .assigning-voices footer .now{flex-basis:277px;margin-left:4px}
@@ -137,9 +139,42 @@
   .assigning-voices footer .play{width:44px;height:44px}
   .assigning-voices #mute{padding:4px 8px;margin-inline:0}
 }
+@media(max-width:1200px){
+  .assigning-voices .compose-fields{grid-template-columns:minmax(0,.68fr) minmax(0,1fr);gap:14px}
+  .assigning-voices .compose-fields .line{gap:8px}
+  .assigning-voices .compose-fields .line:first-child{gap:8px}
+  .assigning-voices .pane{padding-inline:13px}
+  .assigning-voices .songrow .tile{display:none}
+  .assigning-voices .songrow .caption strong{font-size:1rem}
+  .assigning-voices .queue summary{font-size:1.15rem}
+  .assigning-voices .song-actions{gap:0}
+  .singer-choices{grid-auto-columns:calc((100% - 32px)/3)}
+}
+@media(max-height:750px){
+  .assigning-voices header{height:38px;gap:14px;padding-inline:16px}
+  .assigning-voices .studio-name{font-size:1.35rem;transform:none}
+  .assigning-voices #artistsBtn,.assigning-voices #settingsBtn{font-size:1rem;padding:5px 10px}
+  .assigning-voices main{padding-block:4px 10px}
+  .assigning-voices .pane{padding-block:10px}
+  .assigning-voices h1{font-size:23px;margin-bottom:10px}
+  .assigning-voices .compose form{gap:8px}
+  .assigning-voices .lyrichead{min-height:26px}
+  .assigning-voices .voice-switch .switch{width:42px;height:24px}
+  .assigning-voices .voice-switch .switch:after{width:18px;height:18px;top:3px;right:3px}
+  #editVoiceLyrics,.slice-words,.voice-head{font-size:1.05rem}
+  .voice-row{min-height:34px}
+  .voice-chip,.voice-chip.voice-color-0{font-size:.93rem;padding:3px 8px}
+  .voice-picker{padding:5px 10px 8px;margin-top:8px}
+  .voice-selection{min-height:23px;margin-bottom:6px}
+  .singer-choice{min-height:36px;padding:4px 8px}
+  .singer-choice input{width:20px;height:20px}
+  .assigning-voices .render-actions{padding-top:2px}
+  .assigning-voices footer{min-height:62px;padding:6px 15px}
+}
 @media(max-width:850px){
   .assigning-voices main{grid-template-columns:minmax(0,1fr);overflow:auto}
   .assigning-voices .pane{overflow:visible;padding:12px 16px}
+  .voice-table{flex-basis:40vh}
   .assigning-voices footer{gap:8px}
   .assigning-voices footer .cover{display:none}
   .assigning-voices footer .transport{padding-inline:6px;gap:4px}

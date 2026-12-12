@@ -68,7 +68,10 @@ TOOLS = {
     "studio_status": ("Read the open song, playback and visible queue.", schema({})),
     "studio_set_song": ("Open a song in the Lyrics editor. Enter lyrics as they should be sung.",
                         schema({"title":sheet["title"], "style":sheet["style"], "lyrics":string("Plain lyrics with optional [Verse] headings."),
-                                "abc":string("Optional complete ABC score")}, ["title","style","lyrics"])),
+                                "abc":string("Optional complete ABC score"),
+                                "instrumental":{"type":"boolean","description":"Music only. Lyrics may be empty."},
+                                "max_seconds":{"enum":[30,60,120,180,240,300,360],"description":"Maximum song length in seconds."}},
+                               ["title","style","lyrics"])),
     "studio_open_take": ("Reuse a completed take in Compose, including its exact lyric ranges and voices.",
                          schema({"path":string("Library audio.flac")}, ["path"])),
     "studio_voice_slices": ("List singer assignments and exact zero-based word indexes. Read this before assigning a slice.",
@@ -143,7 +146,7 @@ def handle(msg):
     if method == "initialize":
         requested = params.get("protocolVersion")
         result = {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.13.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "yue-studio", "version": "0.13.1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

@@ -78,7 +78,9 @@ sealed partial class Studio
             case "studio_status": return await PageControl("status");
             case "studio_set_song":
                 foreach (var key in new[]{"lyrics","title","style"})
-                    if (string.IsNullOrWhiteSpace(S(args,key))) throw new ArgumentException($"Supply {key}.");
+                    if (string.IsNullOrWhiteSpace(S(args,key)) &&
+                        !(key=="lyrics" && args["instrumental"]?.GetValue<bool>()==true))
+                        throw new ArgumentException($"Supply {key}.");
                 return await PageControl("set_song",args);
             case "studio_open_take":
                 SongDeletion.CompletedFolder(Library,SongDir(S(args,"path")));
@@ -98,7 +100,7 @@ sealed partial class Studio
                 return await PageControl("set_sheet",args);
             case "studio_generate":
                 if (!connected) throw new InvalidOperationException("Wait for the local generator to connect.");
-                var request = await PageControl("request");
+                var request = await PageControl("request",new JsonObject { ["validate"]=true });
                 if (string.IsNullOrWhiteSpace(S(request,"style")) ||
                     (!(request["instrumental"]?.GetValue<bool>() ?? false) &&
                      !S(request,"lyrics").Split('\n').Any(line=>line.Trim().Length>0 && !line.TrimStart().StartsWith('['))))
@@ -206,7 +208,7 @@ sealed partial class Studio
         var run = (args.ContainsKey("voice_assignments") ? "voices-" : "rehearsal-") + Guid.NewGuid().ToString("N");
         var path = Path.Combine(Library,run,"song1","audio.flac");
         var title = S(args,"title");
-        working.Add(path);
+        mixing.Add(path);
         Post(new { @event="started",job=run,title,songs=new[]{new { path,quality="mix" }} });
         var start=new ProcessStartInfo(Python) { UseShellExecute=false, CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
@@ -230,6 +232,6 @@ sealed partial class Studio
             return result;
         } catch(Exception ex) {
             Post(new { @event="failed",path,message=ex.Message }); throw;
-        } finally {working.Remove(path);}
+        } finally {mixing.Remove(path);}
     }
 }

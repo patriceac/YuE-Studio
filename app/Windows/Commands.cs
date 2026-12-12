@@ -7,6 +7,8 @@ namespace YuEStudio;
 sealed partial class Studio
 {
     readonly Dictionary<string,bool> cancelling = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> pendingSubmitIds = new(StringComparer.Ordinal);
+    readonly HashSet<string> cancelOnStart = new(StringComparer.Ordinal);
 
     async Task Command(JsonObject msg)
     {
@@ -34,7 +36,8 @@ sealed partial class Studio
             }
             case "init": StartWorker(); State(); Scan(); break;
             case "refresh": Scan(); break;
-            case "restart": RequireIdle(); StopProcess(worker); worker=null; StartWorker(); break;
+            case "restart":
+                RequireIdle(); connected=false; StopProcess(worker); worker=null; StartWorker(); State(); break;
             case "generate":
                 if (installing || writing) throw new InvalidOperationException("Wait for the current setup or writing task to finish.");
                 if (msg["batch"]!.GetValue<int>() is <1 or >8) throw new ArgumentException("Choose 1 to 8 variations.");
@@ -46,22 +49,23 @@ sealed partial class Studio
                     break;
                 }
                 BindCompositionCast(msg);
-                Send(msg); pendingSubmits++; break;
+                Submit(msg); break;
             case "render":
                 var renderPath = Path.GetFullPath(S(msg,"path"));
                 SongDir(renderPath);
-                if (working.Contains(renderPath)) throw new InvalidOperationException("This song is already in the queue.");
-                Send(msg); pendingSubmits++; break;
+                if (working.Contains(renderPath) || mixing.Contains(renderPath)) throw new InvalidOperationException("This song is already in the queue.");
+                Submit(msg); break;
             case "cancel": {
                 var path = Path.GetFullPath(S(msg,"path"));
-                if (!working.Contains(path) || cancelling.ContainsKey(path)) break;
-                var folder = SongDeletion.LibraryFolder(Library, SongDir(path));
-                var keepSavedRender = SongDeletion.IsCompleted(folder) || File.Exists(Path.Combine(folder,"draft.flac"));
-                Send(msg);
-                cancelling.Add(path,keepSavedRender);
+                CancelStartedSong(path);
                 break;
             }
-            case "stop": Send(msg); break;
+            case "stop": {
+                Send(msg);
+                cancelOnStart.UnionWith(pendingSubmitIds);
+                foreach (var path in working) CancelStartedSong(path,sendToWorker:false);
+                break;
+            }
             case "remote":
                 var name=S(msg,"name");
                 if (name.Length==0) Send(new JsonObject{["cmd"]="remote",["host"]=null});
@@ -99,10 +103,28 @@ sealed partial class Studio
         }
     }
 
+    void Submit(JsonObject msg)
+    {
+        if (string.IsNullOrWhiteSpace(S(msg,"control_id"))) msg["control_id"]=Guid.NewGuid().ToString("N");
+        var id=S(msg,"control_id");
+        Send(msg);
+        pendingSubmitIds.Add(id);
+    }
+
+    void CancelStartedSong(string path, bool sendToWorker=true)
+    {
+        if (!working.Contains(path) || cancelling.ContainsKey(path)) return;
+        try {
+            var folder=SongDeletion.LibraryFolder(Library,SongDir(path));
+            cancelling.Add(path,SongDeletion.HasSavedRender(folder));
+            if (sendToWorker) Send(new JsonObject { ["cmd"]="cancel", ["path"]=path });
+        } catch (Exception ex) { Post(new { @event="error", message=ex.Message }); }
+    }
+
     void DeleteSong(string path)
     {
         var fullPath = Path.GetFullPath(path);
-        if (pendingSubmits > 0 || working.Contains(fullPath))
+        if (pendingSubmitIds.Count > 0 || working.Contains(fullPath) || mixing.Contains(fullPath))
             throw new InvalidOperationException("Wait for the current queue update or render to finish, then try again.");
         RemoveSong(fullPath);
     }
@@ -114,10 +136,13 @@ sealed partial class Studio
         Post(new { @event="songRemoved", path });
     }
 
-    bool FinishCancellation(string path)
+    bool FinishCancellation(string path, string stage = "")
     {
-        if (!cancelling.Remove(path,out var keepSavedRender)) return false;
-        try { RemoveSong(path, keepSavedRender); return true; }
+        if (!cancelling.Remove(path,out var keepSavedRender) || stage=="ready") return false;
+        try {
+            var folder=SongDeletion.LibraryFolder(Library,SongDir(path));
+            RemoveSong(path,keepSavedRender || SongDeletion.HasSavedRender(folder)); return true;
+        }
         catch (Exception ex) { Post(new { @event="error", message=ex.Message }); return false; }
     }
 
@@ -135,12 +160,12 @@ sealed partial class Studio
     {
         RequireIdle();
         if(component is not ("runtime" or "sheetsage" or "writer")) throw new ArgumentException("Unknown setup component.");
-        if(component=="runtime") { StopProcess(worker); worker=null; connected=false; }
+        if(component=="runtime") { connected=false; StopProcess(worker); worker=null; }
         installing=true; State();
         try {
             auxiliary=Launch("powershell.exe",["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",
                 Path.Combine(app,"setup.ps1"),"-Component",component,"-Models",models],line=>{
-                    if (line.StartsWith("{") && JsonNode.Parse(line) is JsonObject progress && progress["bytes"]!=null)
+                    if (ParseObject(line) is JsonObject progress && progress["bytes"]!=null)
                         Post(new { @event="download", done=progress["bytes"], total=progress["total"] });
                     else Log(line);
                 },exited:code=>{
@@ -159,11 +184,12 @@ sealed partial class Studio
         try {
             var action=S(msg,"action"); string? reply=null;
             auxiliary=Launch(Python,["-u",Tool("studio_assist")],line=>{
-                if(JsonNode.Parse(line) is JsonObject answer) reply=S(answer,"text");
+                if(ParseObject(line) is JsonObject answer) reply=S(answer,"text");
+                else Log(line);
             },exited:code=>{
                 writing=false; State();
                 if (code==0 && !string.IsNullOrWhiteSpace(reply)) Post(new { @event="written", action, text=reply });
-                else Post(new { @event="error", message="Writing failed. See the activity log." });
+                else Post(new { @event="error", action, message="Writing failed. See the activity log." });
             });
             auxiliary.StandardInput.WriteLine(msg.ToJsonString()); auxiliary.StandardInput.Close();
         } catch { writing=false; State(); throw; }

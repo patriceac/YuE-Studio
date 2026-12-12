@@ -34,7 +34,7 @@ Events:   {"event": "ready"}   {"event": "log", "message"}   {"event": "pong"}  
            "fraction", "detail", "abc", "warnings", "output", "message", "code"}   (keyed by the
            request's client id, never by "path", so song-keyed handlers can't misapply it)
 """
-import datetime as dt, itertools, json, os, subprocess, sys, threading, time, traceback
+import datetime as dt, filecmp, itertools, json, os, shutil, subprocess, sys, tempfile, threading, time, traceback
 from pathlib import Path
 os.environ.setdefault("TQDM_DISABLE", "1")          # coremltools progress bars would otherwise flood the app log
 import warnings
@@ -557,6 +557,65 @@ def save_tokens(song):
                                                "title": song.title, "timing": song.timing})
 
 
+def save_rerender(song, result_song):
+    """Keep the old successful Windows take intact until its complete replacement is ready."""
+    directory = song.directory
+    audio, receipt = directory / "audio.flac", directory / "result.json"
+    previous = json.loads(receipt.read_text(encoding="utf-8")) if receipt.is_file() else {}
+    successful = audio.is_file() and previous.get("status") == "complete"
+    if not WINDOWS or not successful:
+        preserve_previous_draft(directory, audio, previous, song.quality)
+        write_render_result(song, result_song, directory)
+        return
+
+    staging_root = Path(tempfile.mkdtemp(prefix=f".{directory.name}.render-", dir=directory.parent))
+    staged = staging_root / directory.name
+    try:
+        shutil.copytree(directory, staged, symlinks=True)
+        preserve_previous_draft(staged, staged / "audio.flac", previous, song.quality)
+        write_render_result(song, result_song, staged)
+        from cast_render import publish_song_directory
+        publish_song_directory(directory, staged, kind="render", cancelled=song.cancel)
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
+
+
+def preserve_previous_draft(directory, audio, previous, quality):
+    if quality != "full" or previous.get("quality") != "draft" or not audio.is_file():
+        return
+    draft = Path(directory) / "draft.flac"
+    if not draft.exists():
+        shutil.copy2(audio, draft)
+    elif not filecmp.cmp(audio, draft, shallow=False):
+        shutil.copy2(audio, Path(directory) / f"previous-draft-{time.time_ns()}.flac")
+
+
+def write_render_result(song, result_song, directory):
+    result = result_song.save_artifacts(directory, request_metadata=getattr(song, "sheet_metadata", None))
+    result.update({"quality": song.quality, "ode_steps": song.steps, "nar_engine": song.used_engine,
+                   "priority": song.priority, "title": song.title})
+    from yue2.storage import write_json
+    write_json(Path(directory) / "result.json", result)
+
+
+def score_sampling(pipe, prefixes, limits):
+    """Use the normal score budget for short requests and expand it for long Windows songs.
+
+    Reserve enough context for each row's actual planner prefix, its semantic token budget, and
+    the two control tokens appended when the completed score becomes the semantic prompt.
+    """
+    import dataclasses
+    sampling = pipe.generation_config.abc
+    if not WINDOWS:
+        return sampling
+    from yue2.protocol import CONTEXT
+    available = min(CONTEXT - len(prefix) - limit - 2 for prefix, limit in zip(prefixes, limits))
+    if available < 1:
+        raise ValueError("Lyrics and selected song length leave no model context for score generation.")
+    budget = min(max(sampling.max_tokens, max(limits)), available)
+    return dataclasses.replace(sampling, max_tokens=budget, min_tokens=min(sampling.min_tokens, budget))
+
+
 def run_batch(batch):
     """Plan (if needed) and tokenize a batch of songs together on the GPU."""
     import dataclasses
@@ -612,8 +671,9 @@ def run_batch(batch):
             for s in songs:
                 s.set_state(PLANNING, "planning the score")
             prefixes = [token_prefixes(r, tokenizer) for r in requests]
-            rows, timing = generate_tokens(model, prefixes, pipe.generation_config.abc, [s.seed for s in songs], "abc",
-                                                   cancelled=cancelled, on_token=reporter("abc", 900, max(len(p) for p in prefixes)),
+            abc_sampling = score_sampling(pipe, prefixes, [s.limit for s in songs])
+            rows, timing = generate_tokens(model, prefixes, abc_sampling, [s.seed for s in songs], "abc",
+                                                   cancelled=cancelled, on_token=reporter("abc", abc_sampling.max_tokens, max(len(p) for p in prefixes)),
                                                    lock=TORCH_LOCK)
             from yue2.pipeline import complete_score_ids
             rows = [(complete_score_ids(r, tokenizer, ids), t, trunc) for r, (ids, t, trunc) in zip(requests, rows)]
@@ -991,13 +1051,7 @@ def run_render(song):
                     pipe.close()     # Windows schedules one GPU job at a time. Make room for the singing converter.
             render_cast(song, result_song)
         else:
-            if song.quality == "full" and (directory / "audio.flac").exists() and \
-                    json.loads((directory / "result.json").read_text()).get("quality") == "draft":
-                (directory / "audio.flac").replace(directory / "draft.flac")
-            result = result_song.save_artifacts(directory, request_metadata=getattr(song, "sheet_metadata", None))
-            result.update({"quality": song.quality, "ode_steps": song.steps, "nar_engine": song.used_engine, "priority": song.priority,
-                           "title": song.title})
-            (directory / "result.json").write_text(json.dumps(result, indent=2))
+            save_rerender(song, result_song)
         length = len(result_song.audio) / 48000
         log(f"Saved {directory / 'audio.flac'} ({length:.1f} s, {song.quality})")
         emit(event="song", index=song.index, path=song.path, score=plan.abc or "", seconds=round(length, 1), seed=song.seed,
@@ -1026,7 +1080,8 @@ def slug(title, limit=40):
     return text[:limit].rstrip("-")
 
 
-REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "voice_assignments")
+REQUEST_METADATA = ("rehearsal_sheet", "authored_lyrics", "sheet_style", "guidance", "voice_assignments",
+                    "instrumental", "max_tokens")
 
 
 def cast_backing_request(song, abc):
@@ -1049,10 +1104,19 @@ def render_quality(req, default):
     return quality, (PIPE.generation_config if PIPE is not None else GenerationConfig()).ode_steps
 
 
+def queue_started(event, songs):
+    # Condition() uses an RLock: keep the job visible to immediate cancel requests while the
+    # outer lock prevents a worker stage event from overtaking `started`.
+    with SCHED.cv:
+        emit(**event)
+        SCHED.submit(songs)
+
+
 def submit_generate(req):
     from yue2.protocol import SongRequest
     n = int(req.get("batch", 1)); mode = req.get("cot", "full")
-    style, lyrics = req["style"].strip(), req["lyrics"].strip()
+    original_style, original_lyrics = req["style"].strip(), req["lyrics"].strip()
+    style, lyrics = original_style, original_lyrics
     instrumental = bool(req.get("instrumental"))
     if instrumental:
         from yue2.instrumental import instrumental_tags, structure_only
@@ -1080,12 +1144,16 @@ def submit_generate(req):
             stamp += "b"; out_root = OUTPUT_DIR / stamp
         STAMPS.add(out_root)
     limit = max(1, min(int(req.get("max_tokens", 9000)), 9000))
+    sheet_metadata = {key: req[key] for key in REQUEST_METADATA if key in req}
+    sheet_metadata.update(authored_lyrics=req.get("authored_lyrics", original_lyrics),
+                          sheet_style=req.get("sheet_style", original_style),
+                          instrumental=instrumental, max_tokens=limit)
     songs = []
     for i, seed in enumerate(seeds):
         request = SongRequest(style=style, lyrics=lyrics, cot=mode, seed=seed, abc=abc, abc_open=abc_open,
                               id=f"song{i + 1}", **({"cfg_scale": 1.0} if mode == "off" else {}))
         songs.append(Song(stamp, i + 1, seed, request, out_root / f"song{i + 1}", quality, steps, limit, instrumental, allow_ane, title))
-        songs[-1].sheet_metadata = {key: req[key] for key in REQUEST_METADATA if key in req}
+        songs[-1].sheet_metadata = dict(sheet_metadata)
         if "voice_assignments" in req:
             if not req.get("cast_voices") or instrumental:
                 raise ValueError("Choose saved artists for the lyric slices.")
@@ -1094,11 +1162,12 @@ def submit_generate(req):
             if not abc_open:
                 song.backing_request = cast_backing_request(song, abc)
                 song.needs_plan = False
-    emit(event="started", job=stamp, output=str(out_root), title=title, control_id=req.get("control_id"),
-         songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority} for s in songs])
+    queue_started(dict(event="started", job=stamp, output=str(out_root), title=title,
+                       control_id=req.get("control_id"),
+                       songs=[{"index": s.index, "seed": s.seed, "path": s.path, "priority": s.priority,
+                               "quality": s.quality} for s in songs]), songs)
     log(f"Queued {stamp}: {n} song(s), {quality} quality ({steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}), "
         f"seeds {seeds}, priorities {[s.priority for s in songs]}" + (", instrumental" if instrumental else ""))
-    SCHED.submit(songs)
 
 
 def submit_render(req):
@@ -1138,11 +1207,12 @@ def submit_render(req):
     song.timing = previous.get("timing", {}) if "frames" in previous else {}
     song.decide_engine()
     song.state = SYNTH_WAIT
-    emit(event="started", job=directory.parent.name, output=str(directory.parent), title=song.title, control_id=req.get("control_id"),
-         songs=[{"index": index, "seed": song.seed, "path": song.path, "priority": song.priority}])
+    queue_started(dict(event="started", job=directory.parent.name, output=str(directory.parent), title=song.title,
+                       control_id=req.get("control_id"),
+                       songs=[{"index": index, "seed": song.seed, "path": song.path, "priority": song.priority,
+                               "quality": song.quality}]), [song])
     log(f"Queued {song.label} for {quality} synthesis ({song.steps} steps, {'GPU + Neural Engine' if allow_ane else 'GPU only'}, "
         f"priority {song.priority}): about {len(codec) / 25:.0f} s of audio")
-    SCHED.submit([song])
 
 
 def submit(req):
@@ -1310,8 +1380,8 @@ def main():
         import torch
         # Transformers can load SciPy's BLAS DLLs. Initialize them before reading from the pipe.
         from yue2 import modeling_yue2, pipeline
-        from cast_render import recover_cast_publications
-        recover_cast_publications(OUTPUT_DIR)
+        from cast_render import recover_song_publications
+        recover_song_publications(OUTPUT_DIR)
         if torch.cuda.is_available():
             ready["gpu"] = torch.cuda.get_device_name(0)
     emit(event="ready", **ready)

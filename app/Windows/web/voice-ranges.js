@@ -66,6 +66,11 @@ function rebaseVoiceRanges(previous,next,ranges){
  });
 }
 
+function missingTakeSinger(take, assignments){
+ const versions=take?.request?.voice_versions;
+ return versions&&assignments.flatMap(r=>r.artists||[]).find(id=>!versions.some(v=>v.artist===id));
+}
+
 function voiceRevision(take, request){
  const old=take.request;
  return Boolean(old?.voice_assignments&&request.voice_assignments&&request.batch===1&&

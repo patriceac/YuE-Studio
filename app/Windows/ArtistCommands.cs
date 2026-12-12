@@ -142,7 +142,7 @@ sealed partial class Studio
             track["voice_type"]=artist.VoiceType;
             track["artist_voice"]!["selection"]=artist.ActiveVoice==voice.Id ? "active" : "take";
             cast.Add(track);
-            labels.Add(artist.Name+" · "+voice.Label);
+            labels.Add(artist.Name+" · "+(voice.Engine=="espeak-praat-v1" ? "Guide voice · " : "")+voice.Label);
         }
         if (cast.Count==0) throw new ArgumentException("Choose a singer for at least one slice.");
         if (cast.Any(t=>t!["singing_reference"]!=null) && !File.Exists(Path.Combine(root,"singing-converter.json")))

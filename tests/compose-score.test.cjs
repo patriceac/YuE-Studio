@@ -23,4 +23,13 @@ test("changing style omits the retained score and its opening flag on submission
   assert.equal(scoreModeAfterStyleEdit("current", "Piano", "Piano "), "current");
   assert.deepEqual({...scoreRequestFields("current", abc, true)}, {abc, abc_open: true});
   assert.deepEqual({...scoreRequestFields("current", "", true)}, {abc: "", abc_open: false});
+  assert.deepEqual({...scoreRequestFields("direct", abc, true)}, {abc: "", abc_open: false});
+});
+
+test("reuse restores the saved cap and avoids shortening older recordings", () => {
+  const options = [30, 60, 120, 180, 240, 300, 360];
+  assert.equal(context.takeLength({request:{max_tokens:1500}, seconds:48}, 120, options), 60);
+  assert.equal(context.takeLength({request:{}, seconds:334.88}, 120, options), 360);
+  assert.equal(context.takeWarning({abc:false, semantic:false}), "");
+  assert.match(context.takeWarning({abc:true, semantic:true}), /Score and audio/);
 });

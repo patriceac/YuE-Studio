@@ -10,6 +10,19 @@ function scoreModeAfterStyleEdit(mode, previousStyle, style) {
 }
 
 function scoreRequestFields(mode, abc, abcOpen) {
-  if (mode === "new") return {abc: "", abc_open: false};
+  if (mode !== "current") return {abc: "", abc_open: false};
   return {abc, abc_open: Boolean(abc.trim() && abcOpen)};
+}
+
+function takeLength(take, current, options) {
+  // Older takes only recorded their actual duration. Never shorten one on reuse.
+  const seconds = take.request.max_tokens / 25 || Math.max(current, take.seconds || 0);
+  return options.find(limit => limit >= seconds) ?? options.at(-1);
+}
+
+function takeWarning(truncated) {
+  if (truncated?.abc && truncated?.semantic) return "Score and audio cut short";
+  if (truncated?.abc) return "Score cut short";
+  if (truncated?.semantic || truncated === true) return "Generation limit reached";
+  return "";
 }

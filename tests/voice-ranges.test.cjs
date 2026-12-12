@@ -31,4 +31,7 @@ test("changed words need an assignment and a singer edit can reuse saved music",
   const take={quality:"full",request:req};
   assert.equal(voiceRevision(take,{...req,voice_assignments:[{start:0,end:6,artists:["jun"]}]}),true);
   assert.equal(voiceRevision(take,{...req,lyrics:next}),false);
+  const recorded={...take,request:{...req,voice_versions:[{artist:"lena"}]}};
+  assert.equal(context.missingTakeSinger(recorded,ranges),undefined);
+  assert.equal(context.missingTakeSinger(recorded,[{start:0,end:6,artists:["jun"]}]),"jun");
 });

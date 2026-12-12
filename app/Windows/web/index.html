@@ -48,11 +48,11 @@
   <div id="singerChoices" class="singer-choices"></div>
  </div>
 </div>
-<div class="line instrumental-field"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Instrumental (no lyrics, music only)</label></div>
+<div class="line instrumental-field"><b>Instrumental</b><label><input id="instrumental" type="checkbox" class="switch"> Music only, no lyrics</label></div>
 <div class="render-actions">
  <div class="line quality-field"><b>Quality</b><div class="seg"><label><input type="radio" name="quality" value="draft" checked>Draft</label><label><input type="radio" name="quality" value="full">Full</label></div></div>
  <div class="line variation-field"><label for="batch"><b>Variations</b></label><div><select id="batch"></select> <small id="batchtext"></small></div></div>
- <div class="line seed-field"><b>Seed</b><div class="seed"><label><input type="radio" name="seedMode" value="random" checked> Random</label><label><input type="radio" name="seedMode" value="fixed"> Fixed</label><input type="number" id="seed" min="0" max="2147483647" value="831001"></div></div>
+ <div class="line seed-field"><b>Seed</b><div class="seed"><label><input type="radio" name="seedMode" value="random" checked> Random</label><label><input type="radio" name="seedMode" value="fixed"> Fixed</label><input type="number" aria-label="Fixed seed" id="seed" min="0" max="2147483647" required value="831001"></div></div>
  <button class="submit" id="generate" type="submit">Add to queue</button>
 </div>
 </form></section>

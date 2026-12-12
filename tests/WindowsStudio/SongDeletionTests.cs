@@ -42,6 +42,22 @@ public sealed class SongDeletionTests : IDisposable
         if (!hasTokens) SongDeletion.RecycleSong(0, folder);
     }
 
+    [Fact]
+    public void CancellationPreservesSavedDraftsAndCompletedSongs()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(fixture, "songs", "run", "song1")).FullName;
+
+        Assert.False(SongDeletion.HasSavedRender(folder));
+
+        File.WriteAllText(Path.Combine(folder, "draft.flac"), "draft");
+        Assert.True(SongDeletion.HasSavedRender(folder));
+
+        File.Delete(Path.Combine(folder, "draft.flac"));
+        File.WriteAllText(Path.Combine(folder, "audio.flac"), "audio");
+        File.WriteAllText(Path.Combine(folder, "result.json"), "{}");
+        Assert.True(SongDeletion.HasSavedRender(folder));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

@@ -9,12 +9,39 @@ import sys
 import tempfile
 
 import numpy as np
-import soundfile as sf
 
 from yue2.storage import identity, write_json
 
 
+def publish_song_directory(directory, prepared, *, kind, cancelled=None):
+    """Swap a completely written song into place and recover the old folder on failure."""
+    if kind not in {"cast", "render"}:
+        raise ValueError("Unknown song publication kind")
+    directory, prepared = Path(directory), Path(prepared)
+    backup = directory.with_name(f".previous-{kind}-{directory.name}")
+    if backup.exists():
+        raise RuntimeError(f"A previous song publication needs recovery: {backup}")
+    if cancelled is not None and cancelled.is_set():
+        raise InterruptedError("stopped")
+    directory.rename(backup)
+    try:
+        if cancelled is not None and cancelled.is_set():
+            raise InterruptedError("stopped")
+        prepared.rename(directory)
+    except BaseException:
+        try:
+            backup.rename(directory)
+        except BaseException as restore_error:
+            raise RuntimeError(f"Song promotion failed; the previous song is preserved at {backup}") from restore_error
+        raise
+    try:
+        shutil.rmtree(backup)
+    except OSError:
+        pass
+
+
 def render_cast(song, result_song):
+    import soundfile as sf
     directory, score = song.directory, song.cast_score
     rate = result_song.sample_rate
     frames = round(score["duration"]*rate)
@@ -90,22 +117,23 @@ def render_cast(song, result_song):
         if song.cancel.is_set():
             raise InterruptedError("stopped")
         # All files for the new version exist before the playable take is replaced.
-        backup = directory.with_name(".previous-cast-" + directory.name)
-        directory.rename(backup)
-        try:
-            prepared.rename(directory)
-        except BaseException:
-            backup.rename(directory)
-            raise
-        shutil.rmtree(backup, ignore_errors=True)
+        publish_song_directory(directory, prepared, kind="cast", cancelled=song.cancel)
 
 
-def recover_cast_publications(library):
-    for backup in library.glob("*/.previous-cast-song*"):
-        if not re.fullmatch(r"\.previous-cast-song[1-8]", backup.name) or not (backup/"cast-score.json").is_file():
+def recover_song_publications(library):
+    for backup in library.glob("*/.previous-*-song*"):
+        match = re.fullmatch(r"\.previous-(cast|render)-(song[1-8])", backup.name)
+        if not match:
             continue
-        target = backup.with_name(backup.name.removeprefix(".previous-cast-"))
+        kind, name = match.groups()
+        target = backup.with_name(name)
+        if kind == "cast" and not (backup/"cast-score.json").is_file():
+            continue
+        if kind == "render" and not ((backup/"audio.flac").is_file() and (backup/"result.json").is_file()):
+            continue
         if not target.exists():
             backup.rename(target)
-        elif (target/"result.json").is_file() and (target/"layers.json").is_file():
+        elif kind == "cast" and (target/"result.json").is_file() and (target/"layers.json").is_file():
+            shutil.rmtree(backup, ignore_errors=True)
+        elif kind == "render" and (target/"result.json").is_file() and (target/"audio.flac").is_file():
             shutil.rmtree(backup, ignore_errors=True)
